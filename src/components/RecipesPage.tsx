@@ -88,3 +88,7 @@ export default function RecipesPage() {
     </div>
   );
 }
+      </div>
+    </div>
+  );
+}
