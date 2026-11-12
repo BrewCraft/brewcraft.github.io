@@ -1,0 +1,19 @@
+{
+  "sessionId": "1795576765544",
+  "createdAt": 1795576765545,
+  "updatedAt": 1795576765546,
+  "approvedCommands": [],
+  "approvedFiles": [],
+  "decisions": [],
+  "stack": {
+    "languages": [
+      "javascript",
+      "typescript"
+    ],
+    "frameworks": [
+      "react"
+    ],
+    "packageManager": "npm",
+    "detectedAt": 1795576765546
+  }
+}
