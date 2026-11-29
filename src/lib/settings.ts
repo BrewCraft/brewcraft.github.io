@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { defaultSettings, normalizeSettings, type AppSettings, gravityValue, gravityLabel, unitValue } from "./settings-model";
+import { markLocalMutation } from "./sync-signal";
 
 export const SETTINGS_KEY = "brewfather-settings";
 export const SETTINGS_EVENT = "brewfather-settings-change";
@@ -9,7 +10,8 @@ export function readSettings(): AppSettings {
 export function saveSettings(patch: Partial<AppSettings>) {
   const next = normalizeSettings({ ...readSettings(), ...patch });
   localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
-  window.dispatchEvent(new Event(SETTINGS_EVENT));
+  markLocalMutation();
+  window.dispatchEvent(new CustomEvent(SETTINGS_EVENT));
   return next;
 }
 export function useSettings() {

@@ -1,55 +1,12 @@
 /** Browser-local persistence for recipes, batches and inventory, with cross-component sync. */
 import { useCallback, useEffect, useState } from "react";
-import { defaultEquipment, type Batch, type InventoryItem, type Recipe, type RecipeVersion } from "./recipe-calc";
-import { readCloudSyncConfig, syncCloudData } from "./cloud-sync";
+import { defaultEquipment, type Batch, type InventoryItem, type Measurement, type Recipe, type RecipeVersion } from "./recipe-calc";
 import { getLocale, readSettings } from "./settings";
+import { markLocalMutation } from "./sync-signal";
 
 const KEYS = { recipes: "brewfather-recipes", batches: "brewfather-batches", inventory: "brewfather-inventory" } as const;
 type Key = keyof typeof KEYS;
 const EVENT = "brewfather-store";
-
-
-let autoSyncTimer: ReturnType<typeof setTimeout> | undefined;
-let autoSyncRunning = false;
-let autoSyncPending = false;
-
-function triggerAutoSync() {
-  if (autoSyncTimer) clearTimeout(autoSyncTimer);
-
-  autoSyncTimer = setTimeout(() => {
-    void runAutoSync();
-  }, 1000);
-}
-
-async function runAutoSync() {
-  if (autoSyncRunning) {
-    autoSyncPending = true;
-    return;
-  }
-
-  autoSyncRunning = true;
-
-  try {
-    do {
-      autoSyncPending = false;
-
-      const provider = readCloudSyncConfig().provider;
-      const config = readCloudSyncConfig(provider);
-
-      if (!config.enabled || !config.token) return;
-
-      await syncCloudData(provider);
-    } while (autoSyncPending);
-  } catch (error) {
-    console.error("Erro na sincronização automática:", error);
-  } finally {
-    autoSyncRunning = false;
-
-    if (autoSyncPending) {
-      triggerAutoSync();
-    }
-  }
-}
 
 export const uid = () => (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2));
 
@@ -103,6 +60,26 @@ function normalizeStoredRecipe(recipe: StoredRecipe): Recipe {
   };
 }
 
+function normalizeStoredMeasurement(measurement: Measurement): Measurement {
+  return {
+    ...measurement,
+    source: measurement.source ?? "manual",
+    deviceKind: measurement.deviceKind ?? "manual",
+    valid: measurement.valid ?? true,
+  };
+}
+
+function normalizeStoredBatch(batch: Batch): Batch {
+  return {
+    ...batch,
+    measurements: Array.isArray(batch.measurements)
+      ? batch.measurements
+          .filter((m) => Boolean(m) && typeof m === "object")
+          .map(normalizeStoredMeasurement)
+      : [],
+  };
+}
+
 export function read<K extends Key>(key: K): CollectionMap[K][];
 export function read<T>(key: Key): T[];
 export function read(key: Key): CollectionMap[Key][] {
@@ -116,14 +93,21 @@ export function read(key: Key): CollectionMap[Key][] {
         .filter((recipe) => Boolean(recipe) && typeof recipe === "object" && !Array.isArray(recipe))
         .map(normalizeStoredRecipe);
     }
-    const parsed: Batch[] | InventoryItem[] = JSON.parse(raw);
+    if (key === "batches") {
+      const parsed: Batch[] = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+      return parsed
+        .filter((batch) => Boolean(batch) && typeof batch === "object" && !Array.isArray(batch))
+        .map(normalizeStoredBatch);
+    }
+    const parsed: InventoryItem[] = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
   } catch { return []; }
 }
 export function write<T>(key: Key, value: T[]) {
   localStorage.setItem(KEYS[key], JSON.stringify(value));
+  markLocalMutation();
   window.dispatchEvent(new CustomEvent(EVENT, { detail: key }));
-  void triggerAutoSync();
 }
 
 function useCollection<K extends Key>(key: K) {

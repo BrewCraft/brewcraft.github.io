@@ -1,0 +1,1286 @@
+openapi: "3.0.3"
+info:
+  title: BrewCraft API
+  version: "1.0.0"
+  description: API for BrewCraft - Homebrewing recipe, batch, and inventory management
+servers:
+  - url: http://localhost:3000
+    description: Development server
+tags:
+  - name: Authentication
+    description: User registration and authentication
+  - name: Recipes
+    description: Recipe management
+  - name: Batches
+    description: Brewing batch management
+  - name: Inventory
+    description: Inventory management
+  - name: Water Profiles
+    description: Water chemistry profiles
+  - name: Equipment Profiles
+    description: Equipment configurations
+  - name: Webhooks
+    description: Webhook management for event notifications
+  - name: Styles
+    description: BJCP style guidelines
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    Error:
+      type: object
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        details:
+          type: object
+        statusCode:
+          type: integer
+    User:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        name:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    AuthResponse:
+      type: object
+      properties:
+        user:
+          $ref: '#/components/schemas/User'
+        token:
+          type: string
+    RegisterRequest:
+      type: object
+      required: [email, password, name]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          minLength: 8
+          maxLength: 128
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+    RecipeIngredient:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        type:
+          type: string
+          enum: [grain, hop, yeast, adjunct, water, misc]
+        amount:
+          type: number
+        unit:
+          type: string
+        time:
+          type: number
+        use:
+          type: string
+        alphaAcid:
+          type: number
+        betaAcid:
+          type: number
+        color:
+          type: number
+        yield:
+          type: number
+        notes:
+          type: string
+    MashStep:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        type:
+          type: string
+          enum: [infusion, temperature, decoction]
+        stepTemp:
+          type: number
+        stepTime:
+          type: number
+        rampTime:
+          type: number
+        endTemp:
+          type: number
+        description:
+          type: string
+    FermentationStep:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        type:
+          type: string
+          enum: [primary, secondary, lagering, bottling, kegging]
+        temperature:
+          type: number
+        duration:
+          type: number
+        notes:
+          type: string
+    Recipe:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        description:
+          type: string
+        styleId:
+          type: string
+        batchSize:
+          type: number
+        boilSize:
+          type: number
+        boilTime:
+          type: number
+        efficiency:
+          type: number
+        og:
+          type: number
+        fg:
+          type: number
+        abv:
+          type: number
+        ibu:
+          type: number
+        srm:
+          type: number
+        ingredients:
+          type: array
+          items:
+            $ref: '#/components/schemas/RecipeIngredient'
+        mashSteps:
+          type: array
+          items:
+            $ref: '#/components/schemas/MashStep'
+        fermentationSteps:
+          type: array
+          items:
+            $ref: '#/components/schemas/FermentationStep'
+        notes:
+          type: string
+        isPublic:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    CreateRecipeRequest:
+      type: object
+      required: [name, batchSize, boilSize, boilTime, efficiency, ingredients]
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        styleId:
+          type: string
+        batchSize:
+          type: number
+        boilSize:
+          type: number
+        boilTime:
+          type: number
+        efficiency:
+          type: number
+        ingredients:
+          type: array
+          items:
+            $ref: '#/components/schemas/RecipeIngredient'
+        mashSteps:
+          type: array
+          items:
+            $ref: '#/components/schemas/MashStep'
+        fermentationSteps:
+          type: array
+          items:
+            $ref: '#/components/schemas/FermentationStep'
+        notes:
+          type: string
+        isPublic:
+          type: boolean
+    Batch:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        recipeId:
+          type: string
+          format: uuid
+        recipeSnapshot:
+          $ref: '#/components/schemas/Recipe'
+        name:
+          type: string
+        status:
+          type: string
+          enum: [planned, brewing, fermenting, conditioning, completed, archived]
+        brewDate:
+          type: string
+        bottleDate:
+          type: string
+        actualOg:
+          type: number
+        actualFg:
+          type: number
+        actualAbv:
+          type: number
+        actualIbu:
+          type: number
+        actualSrm:
+          type: number
+        volume:
+          type: number
+        notes:
+          type: string
+        fermentationLog:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+                format: uuid
+              batchId:
+                type: string
+                format: uuid
+              date:
+                type: string
+                format: date-time
+              gravity:
+                type: number
+              temperature:
+                type: number
+              ph:
+                type: number
+              notes:
+                type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    CreateBatchRequest:
+      type: object
+      required: [recipeId, name]
+      properties:
+        recipeId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        status:
+          type: string
+          enum: [planned, brewing, fermenting, conditioning, completed, archived]
+        brewDate:
+          type: string
+        notes:
+          type: string
+    InventoryItem:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        type:
+          type: string
+          enum: [grain, hop, yeast, adjunct, water, misc, equipment]
+        amount:
+          type: number
+        unit:
+          type: string
+        location:
+          type: string
+        cost:
+          type: number
+        supplier:
+          type: string
+        lotNumber:
+          type: string
+        expirationDate:
+          type: string
+        notes:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    WaterProfile:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        calcium:
+          type: number
+        magnesium:
+          type: number
+        sodium:
+          type: number
+        sulfate:
+          type: number
+        chloride:
+          type: number
+        bicarbonate:
+          type: number
+        ph:
+          type: number
+        notes:
+          type: string
+        isDefault:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    EquipmentProfile:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        mashTunVolume:
+          type: number
+        boilKettleVolume:
+          type: number
+        evaporationRate:
+          type: number
+        trubLoss:
+          type: number
+        grainAbsorption:
+          type: number
+        hopAbsorption:
+          type: number
+        efficiency:
+          type: number
+        notes:
+          type: string
+        isDefault:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    Webhook:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        url:
+          type: string
+          format: uri
+        events:
+          type: array
+          items:
+            type: string
+        secret:
+          type: string
+        isActive:
+          type: boolean
+        retryCount:
+          type: integer
+        lastTriggeredAt:
+          type: string
+          format: date-time
+        lastSuccessAt:
+          type: string
+          format: date-time
+        lastFailureAt:
+          type: string
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    WebhookDelivery:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        webhookId:
+          type: string
+          format: uuid
+        event:
+          type: string
+        payload:
+          type: object
+        attempt:
+          type: integer
+        status:
+          type: string
+          enum: [pending, success, failed, retrying]
+        responseStatus:
+          type: integer
+        responseBody:
+          type: string
+        error:
+          type: string
+        nextRetryAt:
+          type: string
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        completedAt:
+          type: string
+          format: date-time
+    BJCPStyle:
+      type: object
+      properties:
+        id:
+          type: string
+        category:
+          type: string
+        subcategory:
+          type: string
+        name:
+          type: string
+        ogMin:
+          type: number
+        ogMax:
+          type: number
+        fgMin:
+          type: number
+        fgMax:
+          type: number
+        ibuMin:
+          type: number
+        ibuMax:
+          type: number
+        srmMin:
+          type: number
+        srmMax:
+          type: number
+        abvMin:
+          type: number
+        abvMax:
+          type: number
+        description:
+          type: string
+        aroma:
+          type: string
+        appearance:
+          type: string
+        flavor:
+          type: string
+        mouthfeel:
+          type: string
+        impression:
+          type: string
+        examples:
+          type: array
+          items:
+            type: string
+    PaginatedResponse:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            type: object
+        pagination:
+          type: object
+          properties:
+            page:
+              type: integer
+            limit:
+              type: integer
+            total:
+              type: integer
+            totalPages:
+              type: integer
+    PaginationParams:
+      type: object
+      properties:
+        page:
+          type: integer
+          minimum: 1
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 100
+        sortBy:
+          type: string
+        sortOrder:
+          type: string
+          enum: [asc, desc]
+security:
+  - bearerAuth: []
+paths:
+  /health:
+    get:
+      tags: [Health]
+      summary: Health check
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                  timestamp:
+                    type: string
+  /api/auth/register:
+    post:
+      tags: [Authentication]
+      summary: Register new user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '409':
+          description: Email already exists
+  /api/auth/login:
+    post:
+      tags: [Authentication]
+      summary: Login user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '401':
+          description: Invalid credentials
+  /api/auth/me:
+    get:
+      tags: [Authentication]
+      summary: Get current user
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '401':
+          description: Unauthorized
+  /api/recipes:
+    get:
+      tags: [Recipes]
+      summary: List user recipes
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/limit'
+        - $ref: '#/components/parameters/sortBy'
+        - $ref: '#/components/parameters/sortOrder'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedResponse'
+    post:
+      tags: [Recipes]
+      summary: Create recipe
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateRecipeRequest'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Recipe'
+  /api/recipes/public:
+    get:
+      tags: [Recipes]
+      summary: List public recipes
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/limit'
+        - $ref: '#/components/parameters/sortBy'
+        - $ref: '#/components/parameters/sortOrder'
+      responses:
+        '200':
+          description: OK
+  /api/recipes/{id}:
+    get:
+      tags: [Recipes]
+      summary: Get recipe by ID
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: OK
+        '404':
+          description: Not found
+    patch:
+      tags: [Recipes]
+      summary: Update recipe
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateRecipeRequest'
+      responses:
+        '200':
+          description: OK
+        '404':
+          description: Not found
+    delete:
+      tags: [Recipes]
+      summary: Delete recipe
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: No content
+        '404':
+          description: Not found
+  /api/batches:
+    get:
+      tags: [Batches]
+      summary: List user batches
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/limit'
+        - $ref: '#/components/parameters/sortBy'
+        - $ref: '#/components/parameters/sortOrder'
+      responses:
+        '200':
+          description: OK
+    post:
+      tags: [Batches]
+      summary: Create batch
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateBatchRequest'
+      responses:
+        '201':
+          description: Created
+  /api/batches/{id}:
+    get:
+      tags: [Batches]
+      summary: Get batch by ID
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: OK
+        '404':
+          description: Not found
+    patch:
+      tags: [Batches]
+      summary: Update batch
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateBatchRequest'
+      responses:
+        '200':
+          description: OK
+    delete:
+      tags: [Batches]
+      summary: Delete batch
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: No content
+  /api/batches/{id}/fermentation-log:
+    post:
+      tags: [Batches]
+      summary: Add fermentation log entry
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                gravity:
+                  type: number
+                temperature:
+                  type: number
+                ph:
+                  type: number
+                notes:
+                  type: string
+      responses:
+        '201':
+          description: Created
+  /api/inventory:
+    get:
+      tags: [Inventory]
+      summary: List inventory items
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/limit'
+        - $ref: '#/components/parameters/sortBy'
+        - $ref: '#/components/parameters/sortOrder'
+      responses:
+        '200':
+          description: OK
+    post:
+      tags: [Inventory]
+      summary: Create inventory item
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InventoryItem'
+      responses:
+        '201':
+          description: Created
+  /api/inventory/low-stock:
+    get:
+      tags: [Inventory]
+      summary: Get low stock items
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+  /api/inventory/{id}:
+    get:
+      tags: [Inventory]
+      summary: Get inventory item
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: OK
+    patch:
+      tags: [Inventory]
+      summary: Update inventory item
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InventoryItem'
+      responses:
+        '200':
+          description: OK
+    delete:
+      tags: [Inventory]
+      summary: Delete inventory item
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: No content
+  /api/inventory/{id}/adjust:
+    post:
+      tags: [Inventory]
+      summary: Adjust inventory amount
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [delta]
+              properties:
+                delta:
+                  type: number
+      responses:
+        '200':
+          description: OK
+  /api/water-profiles:
+    get:
+      tags: [Water Profiles]
+      summary: List water profiles
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+    post:
+      tags: [Water Profiles]
+      summary: Create water profile
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WaterProfile'
+      responses:
+        '201':
+          description: Created
+  /api/water-profiles/default:
+    get:
+      tags: [Water Profiles]
+      summary: Get default water profile
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+  /api/water-profiles/{id}:
+    patch:
+      tags: [Water Profiles]
+      summary: Update water profile
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WaterProfile'
+      responses:
+        '200':
+          description: OK
+    delete:
+      tags: [Water Profiles]
+      summary: Delete water profile
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: No content
+  /api/equipment-profiles:
+    get:
+      tags: [Equipment Profiles]
+      summary: List equipment profiles
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+    post:
+      tags: [Equipment Profiles]
+      summary: Create equipment profile
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EquipmentProfile'
+      responses:
+        '201':
+          description: Created
+  /api/equipment-profiles/default:
+    get:
+      tags: [Equipment Profiles]
+      summary: Get default equipment profile
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+  /api/equipment-profiles/{id}:
+    patch:
+      tags: [Equipment Profiles]
+      summary: Update equipment profile
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EquipmentProfile'
+      responses:
+        '200':
+          description: OK
+    delete:
+      tags: [Equipment Profiles]
+      summary: Delete equipment profile
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: No content
+  /api/webhooks:
+    get:
+      tags: [Webhooks]
+      summary: List webhooks
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: OK
+    post:
+      tags: [Webhooks]
+      summary: Create webhook
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Webhook'
+      responses:
+        '201':
+          description: Created
+  /api/webhooks/{id}:
+    get:
+      tags: [Webhooks]
+      summary: Get webhook
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: OK
+    patch:
+      tags: [Webhooks]
+      summary: Update webhook
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Webhook'
+      responses:
+        '200':
+          description: OK
+    delete:
+      tags: [Webhooks]
+      summary: Delete webhook
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: No content
+  /api/webhooks/{id}/deliveries:
+    get:
+      tags: [Webhooks]
+      summary: List webhook deliveries
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/limit'
+        - $ref: '#/components/parameters/sortBy'
+        - $ref: '#/components/parameters/sortOrder'
+      responses:
+        '200':
+          description: OK
+  /api/styles:
+    get:
+      tags: [Styles]
+      summary: List all BJCP styles
+      responses:
+        '200':
+          description: OK
+  /api/styles/search:
+    get:
+      tags: [Styles]
+      summary: Search styles
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+  /api/styles/{id}:
+    get:
+      tags: [Styles]
+      summary: Get style by ID
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+components:
+  parameters:
+    page:
+      name: page
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    limit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    sortBy:
+      name: sortBy
+      in: query
+      schema:
+        type: string
+    sortOrder:
+      name: sortOrder
+      in: query
+      schema:
+        type: string
+        enum: [asc, desc]

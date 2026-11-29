@@ -6,6 +6,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Plus, Pencil, Trash2, X } from "lucide-react";
 import { Link, Navigate, useParams } from "react-router-dom";
 import { useEffect, useState } from "react";
+import { markLocalMutation } from "@/lib/sync-signal";
 
 interface ProfileField {
   key: string;
@@ -120,7 +121,15 @@ export default function ProfilesPage() {
   const [form, setForm] = useState<SavedProfile>({ id: "", name: "", descricao: "", values: {} });
 
   useEffect(() => {
-    if (def) setProfiles(readProfiles(def.storageKey));
+    if (!def) return;
+    const reload = () => setProfiles(readProfiles(def.storageKey));
+    reload();
+    window.addEventListener("brewfather-store", reload);
+    window.addEventListener("storage", reload);
+    return () => {
+      window.removeEventListener("brewfather-store", reload);
+      window.removeEventListener("storage", reload);
+    };
   }, [def]);
 
   if (!def) return <Navigate to="/profiles/equipamento" replace />;
@@ -140,6 +149,8 @@ export default function ProfilesPage() {
   const persist = (next: SavedProfile[]) => {
     setProfiles(next);
     localStorage.setItem(def.storageKey, JSON.stringify(next));
+    markLocalMutation();
+    window.dispatchEvent(new CustomEvent("brewfather-store", { detail: def.storageKey }));
   };
 
   const handleSave = () => {

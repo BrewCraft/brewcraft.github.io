@@ -1,4 +1,5 @@
 import {
+  Timer,
   Home,
   FileText,
   Calculator,
@@ -12,7 +13,9 @@ import {
   Sparkles,
   Cloud,
   Download,
+  Radio,
   X,
+  Globe,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { NavLink, useLocation } from "react-router-dom";
@@ -46,19 +49,6 @@ function formatOfflineDate(value: string | undefined, locale: string) {
   if (Number.isNaN(date.getTime())) return null;
   return new Intl.DateTimeFormat(locale, { dateStyle: "medium" }).format(date);
 }
-
-const mainItems = [
-  { title: "Dashboard", url: "/", icon: Home },
-  { title: "Receitas", url: "/recipes", icon: FileText },
-  { title: "Lotes", url: "/batches", icon: Beaker },
-  { title: "Inventário", url: "/inventory", icon: Package },
-];
-
-const toolsItems = [
-  { title: "Calculadoras", url: "/calculators", icon: Calculator },
-  { title: "Estilos", url: "/profiles/estilos", icon: BookOpen },
-  { title: "Relatórios", url: "/reports", icon: BarChart3 },
-];
 
 export function AppSidebar() {
   const location = useLocation();
@@ -143,7 +133,6 @@ export function AppSidebar() {
     };
   }, []);
 
-
   const mainItems = [
     { title: t("Dashboard", "Dashboard"), url: "/", icon: Home },
     { title: t("Receitas", "Recipes"), url: "/recipes", icon: FileText },
@@ -155,6 +144,9 @@ export function AppSidebar() {
   const toolsItems = [
     { title: t("Calculadoras", "Calculators"), url: "/calculators", icon: Calculator },
     { title: "Brew Day", url: "/brew-day", icon: Clock3 },
+    { title: t("Temporizadores", "Timers"), url: "/timers", icon: Timer },
+    { title: t("Dispositivos", "Devices"), url: "/devices", icon: Radio },
+    { title: t("Webhooks", "Webhooks"), url: "/webhooks", icon: Globe },
     { title: t("Estilos", "Styles"), url: "/styles", icon: BookOpen },
     { title: t("Relatórios", "Reports"), url: "/reports", icon: BarChart3 },
   ];

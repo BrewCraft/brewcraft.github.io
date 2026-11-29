@@ -57,7 +57,7 @@ const dispatchedEvents: Array<{ type: string; detail?: unknown }> = [];
   }
 };
 
-const { write: writeStore } = await import("./store");
+const { read: readStore, write: writeStore } = await import("./store");
 
 describe("Backup e Restauração com Integridade e Segurança", () => {
   beforeEach(() => {
@@ -339,5 +339,49 @@ describe("Backup e Restauração com Integridade e Segurança", () => {
     assert.equal(dispatchedEvents.filter(e => e.type === SETTINGS_EVENT).length, 1);
     assert.deepEqual(syncedFavorites, []);
     assert.deepEqual(syncedSettings, defaultSettings);
+  });
+
+  test("15. Exportação e restauração removem tokens/segredos de dispositivos e preservam medições legadas", () => {
+    localStorageMock.setItem(
+      "brewfather-devices",
+      JSON.stringify([
+        { id: "dev-1", kind: "rapt", label: "Pill #1", identifier: "pill-1", enabled: true, token: "segredo-rapt", oauthToken: "oauth-123" },
+      ])
+    );
+    localStorageMock.setItem(
+      "brewfather-batches",
+      JSON.stringify([
+        {
+          id: "batch-legacy",
+          number: 1,
+          name: "Lote Legado",
+          recipeId: "r1",
+          recipe: { id: "r1", name: "APA" },
+          status: "fermentacao",
+          brewDate: "2026-01-01",
+          measurements: [{ id: "m1", date: "2026-01-02T12:00:00.000Z", sg: 1.015, tempC: 19 }],
+          notes: "",
+          inventoryDeducted: false,
+          createdAt: "2026-01-01T00:00:00.000Z",
+        },
+      ])
+    );
+
+    const backup = makeBackup();
+    const jsonStr = JSON.stringify(backup);
+    assert.equal(jsonStr.includes("segredo-rapt"), false);
+    assert.equal(jsonStr.includes("oauth-123"), false);
+    assert.equal(backup.data.dispositivos.length, 1);
+
+    restoreBackup(backup);
+    const restoredDevices = JSON.parse(localStorageMock.getItem("brewfather-devices") || "[]") as Record<string, unknown>[];
+    assert.equal(restoredDevices[0]?.token, undefined);
+    assert.equal(restoredDevices[0]?.oauthToken, undefined);
+
+    // Leitura via store normaliza medições antigas sem apagar campos existentes
+    const batches = readStore("batches");
+    assert.equal(batches[0]?.measurements[0]?.source, "manual");
+    assert.equal(batches[0]?.measurements[0]?.valid, true);
+    assert.equal(batches[0]?.measurements[0]?.sg, 1.015);
   });
 });

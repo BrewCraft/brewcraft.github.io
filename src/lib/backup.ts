@@ -1,13 +1,39 @@
 import { read } from "./store";
 import { readSettings, saveSettings } from "./settings";
 import { defaultSettings, normalizeSettings } from "./settings-model";
+import { markLocalMutation } from "./sync-signal";
 
 export const storageKeys: Record<string, string> = {
   receitas: "brewfather-recipes", lotes: "brewfather-batches", inventário: "brewfather-inventory",
   "perfil-equipamento": "brewfather-profiles-equipamento", "perfil-mostura": "brewfather-profiles-mostura",
   "perfil-fermentacao": "brewfather-profiles-fermentacao", "perfil-agua": "brewfather-profiles-agua", "perfil-estilos": "brewfather-profiles-estilos",
+  "dispositivos": "brewfather-devices", "leituras-dispositivos": "brewfather-device-readings",
   "alertas-config": "brewfather-alert-configs", "alertas-historico": "brewfather-alert-history", "temporizadores": "brewfather-timers",
 };
+
+const SENSITIVE_BACKUP_FIELDS = new Set([
+  "token",
+  "secret",
+  "apiKey",
+  "geminiApiKey",
+  "password",
+  "oauthToken",
+  "refreshToken",
+  "accessToken",
+  "clientSecret",
+  "webhookSecret",
+]);
+
+function sanitizeBackupRecord(value: unknown): unknown {
+  if (!value || typeof value !== "object") return value;
+  if (Array.isArray(value)) return value.map(sanitizeBackupRecord);
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    if (SENSITIVE_BACKUP_FIELDS.has(k)) continue;
+    out[k] = sanitizeBackupRecord(v);
+  }
+  return out;
+}
 
 export const CALCULATOR_FAVORITES_KEY = "brewfather-calculator-favorites";
 
@@ -36,6 +62,7 @@ export function readCalculatorFavorites(): string[] {
 export function saveCalculatorFavorites(favorites: string[], emit = true): string[] {
   const sanitized = sanitizeFavorites(favorites);
   localStorage.setItem(CALCULATOR_FAVORITES_KEY, JSON.stringify(sanitized));
+  markLocalMutation();
   if (emit) {
     window.dispatchEvent(new CustomEvent("brewfather-store", { detail: "calculator-favorites" }));
   }
@@ -45,10 +72,15 @@ export function saveCalculatorFavorites(favorites: string[], emit = true): strin
 export type BackupData = Record<string, unknown[]>;
 export function readBackupData(): BackupData {
   return Object.fromEntries(Object.entries(storageKeys).map(([name, key]) => {
-    if (name === "receitas") return [name, read("recipes")];
-    if (name === "lotes") return [name, read("batches")];
-    if (name === "inventário") return [name, read("inventory")];
-    try { const value = JSON.parse(localStorage.getItem(key) || "[]"); return [name, Array.isArray(value) ? value : []]; } catch { return [name, []]; }
+    if (name === "receitas") return [name, sanitizeBackupRecord(read("recipes")) as unknown[]];
+    if (name === "lotes") return [name, sanitizeBackupRecord(read("batches")) as unknown[]];
+    if (name === "inventário") return [name, sanitizeBackupRecord(read("inventory")) as unknown[]];
+    try {
+      const value = JSON.parse(localStorage.getItem(key) || "[]");
+      return [name, Array.isArray(value) ? (sanitizeBackupRecord(value) as unknown[]) : []];
+    } catch {
+      return [name, []];
+    }
   }));
 }
 export const makeBackup = () => {
@@ -85,7 +117,9 @@ export function restoreBackup(value: unknown): number {
     if (list.some(item => !item || typeof item !== "object" || Array.isArray(item))) throw new Error("Backup inválido");
   }
   snapshot("Antes da restauração");
-  for (const [name, key] of entries) localStorage.setItem(key, JSON.stringify(data[name]));
+  for (const [name, key] of entries) {
+    localStorage.setItem(key, JSON.stringify(sanitizeBackupRecord(data[name])));
+  }
 
   // Restaura configurações preservando integralmente a chave Gemini local do navegador
   if (input.settings && typeof input.settings === "object" && !Array.isArray(input.settings)) {
@@ -106,6 +140,7 @@ export function restoreBackup(value: unknown): number {
     // Se a estrutura for inválida, não grava no localStorage para proteger a integridade
   }
 
+  markLocalMutation();
   window.dispatchEvent(new CustomEvent("brewfather-store"));
   return entries.length;
 }
@@ -116,5 +151,6 @@ export function clearData(options?: { resetSettings?: boolean }) {
   if (options?.resetSettings) {
     saveSettings(defaultSettings);
   }
+  markLocalMutation();
   window.dispatchEvent(new CustomEvent("brewfather-store"));
 }

@@ -520,7 +520,24 @@ export const batchStatuses: { id: BatchStatus; label: string }[] = [
   { id: "planejamento", label: "Planejamento" }, { id: "brassagem", label: "Brassagem" }, { id: "fermentacao", label: "Fermentação" },
   { id: "condicionamento", label: "Condicionamento" }, { id: "concluido", label: "Concluído" },
 ];
-export interface Measurement { id: string; date: string; sg: number; tempC: number; note?: string }
+export type MeasurementSource = "automatic" | "manual";
+export type MeasurementDeviceKind = "tilt" | "ispindel" | "rapt" | "manual";
+
+export interface Measurement {
+  id: string;
+  date: string;
+  sg: number;
+  tempC?: number;
+  note?: string;
+  source?: MeasurementSource;
+  deviceId?: string;
+  deviceKind?: MeasurementDeviceKind;
+  angle?: number;
+  batteryV?: number;
+  rssi?: number;
+  valid?: boolean;
+  invalidReason?: string;
+}
 export interface Batch {
   id: string; number: number; name: string; recipeId: string; recipe: Recipe; status: BatchStatus;
   brewDate: string; measuredOg?: number; measuredFg?: number; measuredVolumeL?: number;

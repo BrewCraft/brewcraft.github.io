@@ -19,6 +19,9 @@ import StyleDetailPage from "./components/StyleDetailPage";
 import BrewDayPage from "./components/BrewDayPage";
 import SettingsPage from "./components/SettingsPage";
 import CloudSyncPage from "./components/CloudSyncPage";
+import DevicesPage from "./components/DevicesPage";
+import TimersPage from "./components/TimersPage";
+import WebhooksPage from "./components/WebhooksPage";
 import AiAssistant from "./components/AiAssistant";
 import NotFound from "./pages/NotFound";
 import { SettingsTheme } from "./lib/settings";
@@ -53,6 +56,8 @@ const App = () => (
             <Route path="/recipes/:id" element={<RecipeFormRoute />} />
             <Route path="/batches" element={<BatchesPage />} />
             <Route path="/batches/:id" element={<BatchDetailPage />} />
+            <Route path="/devices" element={<DevicesPage />} />
+            <Route path="/webhooks" element={<WebhooksPage />} />
             <Route path="/inventory" element={<InventoryPage />} />
             <Route path="/calculators" element={<CalculatorsPage />} />
             <Route path="/brew-day" element={<BrewDayPage />} />
@@ -67,8 +72,9 @@ const App = () => (
             <Route path="/fermentation" element={<Navigate to="/profiles/fermentacao" replace />} />
             <Route path="/reports" element={<ReportsPage />} />
             <Route path="/settings" element={<SettingsPage />} />
-<Route path="/cloud-sync" element={<CloudSyncPage />} />
+            <Route path="/cloud-sync" element={<CloudSyncPage />} />
             <Route path="/ai-assistant" element={<AiAssistant />} />
+            <Route path="/timers" element={<TimersPage />} />
             {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
             <Route path="*" element={<NotFound />} />
           </Routes>

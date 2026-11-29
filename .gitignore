@@ -22,3 +22,9 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Variáveis de ambiente e segredos
+.env
+**/.env
+*.env.local
+!**/.env.example

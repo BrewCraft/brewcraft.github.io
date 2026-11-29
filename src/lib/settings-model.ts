@@ -33,6 +33,7 @@ export interface AppSettings {
   additionalMeasurements: string[];
   geminiApiKey: string;
   geminiModel: string;
+  apiJwtToken?: string;
 }
 
 export const defaultSettings: AppSettings = {

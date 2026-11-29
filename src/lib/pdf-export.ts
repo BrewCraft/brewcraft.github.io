@@ -449,7 +449,7 @@ export function buildBatchPdf(batch: Batch): jsPDF {
       sorted.map(m => [
         new Date(m.date).toLocaleString("pt-BR"),
         m.sg.toFixed(3),
-        `${m.tempC}°C`,
+        m.tempC !== undefined ? `${m.tempC.toFixed(1)}°C` : "—",
         m.note ?? "",
       ]),
       [52, 32, 28, 66],

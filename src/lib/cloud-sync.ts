@@ -1,7 +1,27 @@
+import { useEffect, useState } from "react";
 import { readSettings } from "./settings";
-import { restoreBackup } from "./backup";
+import { CALCULATOR_FAVORITES_KEY, readBackupData, restoreBackup, storageKeys } from "./backup";
+import {
+  clearPendingCloudPush,
+  getLocalUpdatedAt,
+  isApplyingRemoteSync,
+  isPendingCloudPush,
+  markLocalMutation,
+  onLocalMutation,
+  runWithoutCloudPush,
+  setLocalSyncedTimestamp,
+} from "./sync-signal";
 
 export type CloudProvider = "dropbox" | "google-drive" | "onedrive";
+export type CloudSyncPhase = "idle" | "syncing" | "synced" | "offline" | "error";
+
+export type CloudSyncUiState = {
+  phase: CloudSyncPhase;
+  message: string;
+  lastSyncAt: string | null;
+  provider: CloudProvider;
+  pendingPush: boolean;
+};
 
 export type CloudSyncConfig = {
   provider: CloudProvider;
@@ -70,8 +90,19 @@ const GOOGLE_OAUTH_STATE_URL = `${GOOGLE_DRIVE_WORKER_URL}/oauth/state`;
 
 const LEGACY_CLOUD_SYNC_KEY = "brewfather-cloud-sync";
 const CLOUD_SYNC_KEY_PREFIX = "brewfather-cloud-sync-";
+const ACTIVE_PROVIDER_KEY = "brewfather-active-cloud-provider";
 const SESSION_PREFIX = "brewfather-cloud-session-";
 const PKCE_PREFIX = "brewfather-cloud-pkce-";
+export const CLOUD_SYNC_UI_EVENT = "brewcraft-cloud-sync-ui";
+
+function updateCloudSyncUi(patch: Partial<CloudSyncUiState>) {
+  if (typeof window === "undefined") return;
+  try {
+    window.dispatchEvent(new CustomEvent(CLOUD_SYNC_UI_EVENT, { detail: patch }));
+  } catch {
+    // Ignore environments without CustomEvent
+  }
+}
 
 export const defaultCloudSyncConfig: CloudSyncConfig = {
   provider: "dropbox",
@@ -98,49 +129,17 @@ function normalizeCloudProvider(provider?: string | null, fallback: CloudProvide
   return fallback;
 }
 
-const readAllLocalData = () => {
-  const keyMap = {
-    receitas: "brewfather-recipes",
-    lotes: "brewfather-batches",
-    "inventário": "brewfather-inventory",
-    "perfil-equipamento": "brewfather-profiles-equipamento",
-    "perfil-mostura": "brewfather-profiles-mostura",
-    "perfil-fermentacao": "brewfather-profiles-fermentacao",
-    "perfil-agua": "brewfather-profiles-agua",
-    "perfil-estilos": "brewfather-profiles-estilos",
-  } as const;
-
-  const result: Record<string, unknown[]> = {};
-
-  for (const [name, storageKey] of Object.entries(keyMap)) {
-    const raw = localStorage.getItem(storageKey);
-
-    if (raw === null) {
-      result[name] = [];
-      continue;
+export function getActiveCloudProvider(): CloudProvider {
+  try {
+    const raw = localStorage.getItem(ACTIVE_PROVIDER_KEY);
+    if (raw === "dropbox" || raw === "google-drive" || raw === "onedrive") {
+      return raw;
     }
-
-    let value: unknown;
-
-    try {
-      value = JSON.parse(raw);
-    } catch {
-      throw new Error(
-        `Não foi possível ler "${name}". A sincronização foi cancelada para proteger seus dados.`
-      );
-    }
-
-    if (!Array.isArray(value)) {
-      throw new Error(
-        `Os dados de "${name}" estão inválidos. A sincronização foi cancelada.`
-      );
-    }
-
-    result[name] = value;
+  } catch {
+    // Ignore
   }
-
-  return result;
-};
+  return normalizeCloudProvider(readLegacyCloudSyncConfig()?.provider ?? defaultCloudSyncConfig.provider);
+}
 
 function safeJsonParse<T>(value: string | null, fallback: T): T {
   if (!value) return fallback;
@@ -274,7 +273,7 @@ function readLegacyCloudSyncConfig(): Partial<CloudSyncConfig> | null {
 }
 
 export function readCloudSyncConfig(provider?: CloudProvider): CloudSyncConfig {
-  const targetProvider = normalizeCloudProvider(provider ?? readLegacyCloudSyncConfig()?.provider ?? defaultCloudSyncConfig.provider);
+  const targetProvider = normalizeCloudProvider(provider ?? getActiveCloudProvider());
 
   try {
     const raw = safeJsonParse(localStorage.getItem(getProviderConfigKey(targetProvider)), null) as Partial<CloudSyncConfig> | null;
@@ -309,7 +308,12 @@ export function readCloudSyncConfig(provider?: CloudProvider): CloudSyncConfig {
 }
 
 export function saveCloudSyncConfig(patch: Partial<CloudSyncConfig>) {
-  const provider = normalizeCloudProvider(patch.provider ?? readCloudSyncConfig().provider ?? defaultCloudSyncConfig.provider);
+  const provider = normalizeCloudProvider(patch.provider ?? getActiveCloudProvider() ?? defaultCloudSyncConfig.provider);
+  try {
+    localStorage.setItem(ACTIVE_PROVIDER_KEY, provider);
+  } catch {
+    // Ignore
+  }
   const current = readCloudSyncConfig(provider);
   const next = { ...current, ...patch, provider };
 
@@ -326,7 +330,7 @@ export function saveCloudSyncConfig(patch: Partial<CloudSyncConfig>) {
   const session = readProviderSession(provider);
   if (next.token && session) {
     writeProviderSession(provider, { ...session, accessToken: next.token });
-  } else if (!next.token) {
+  } else if (!next.token && provider !== "google-drive") {
     writeProviderSession(provider, null);
   }
 
@@ -338,6 +342,39 @@ export function saveCloudSyncConfig(patch: Partial<CloudSyncConfig>) {
     }
   }
   return readCloudSyncConfig(provider);
+}
+
+export function makeCloudPayload() {
+  const now = new Date().toISOString();
+  const localUpdatedAt = getLocalUpdatedAt() ?? now;
+  const data = readBackupData() as unknown as Record<string, unknown[]>;
+  const settings = readSettings();
+  const { geminiApiKey: _omitKey, ...safeSettings } = settings;
+
+  let calculatorFavorites: string[] = [];
+  try {
+    const rawFavs = localStorage.getItem(CALCULATOR_FAVORITES_KEY);
+    if (rawFavs) {
+      const parsed = JSON.parse(rawFavs);
+      if (Array.isArray(parsed)) {
+        calculatorFavorites = parsed.filter((item): item is string => typeof item === "string");
+      }
+    }
+  } catch {
+    calculatorFavorites = [];
+  }
+
+  const content = stableStringify({ data, settings: safeSettings, calculatorFavorites });
+  return {
+    app: "brewcraft-web",
+    version: 2,
+    exportedAt: now,
+    updatedAt: localUpdatedAt,
+    revision: fnv1aHash(content),
+    data,
+    settings: safeSettings,
+    calculatorFavorites,
+  };
 }
 
 export async function getCloudOAuthUrl(provider: CloudProvider, redirectUri: string = getRedirectUri()) {
@@ -405,22 +442,6 @@ export function captureCloudTokenFromUrl(provider: CloudProvider) {
   });
 }
 
-export function makeCloudPayload() {
-  const now = new Date().toISOString();
-  const data = readAllLocalData();
-  const settings = readSettings();
-  const content = stableStringify({ data, settings });
-  return {
-    app: "brewcraft-web",
-    version: 2,
-    exportedAt: now,
-    updatedAt: now,
-    revision: fnv1aHash(content),
-    data,
-    settings,
-  };
-}
-
 function stableStringify(value: unknown): string {
   if (value === null) return "null";
   if (value === undefined) return "undefined";
@@ -480,11 +501,6 @@ async function exchangeCodeForToken(
   redirectUri: string,
   state?: string,
 ): Promise<ProviderSession> {
-  const clientId = getProviderClientId(provider);
-  if (!clientId) {
-    throw new Error(`Falta VITE_${getProviderEnvName(provider)}_CLIENT_ID no ambiente do frontend.`);
-  }
-
   if (provider === "google-drive") {
     const workerResponse = await fetch(`${GOOGLE_DRIVE_WORKER_URL}/oauth/exchange`, {
       method: "POST",
@@ -536,6 +552,11 @@ async function exchangeCodeForToken(
     });
 
     return connectedSession;
+  }
+
+  const clientId = getProviderClientId(provider);
+  if (!clientId) {
+    throw new Error(`Falta VITE_${getProviderEnvName(provider)}_CLIENT_ID no ambiente do frontend.`);
   }
 
   const params = new URLSearchParams({
@@ -630,11 +651,6 @@ async function fetchProviderAccountName(provider: CloudProvider, accessToken: st
 }
 
 async function refreshProviderToken(provider: CloudProvider, refreshToken: string): Promise<ProviderSession> {
-  const clientId = getProviderClientId(provider);
-  if (!clientId) {
-    throw new Error(`Falta VITE_${getProviderEnvName(provider)}_CLIENT_ID no ambiente do frontend.`);
-  }
-
   if (provider === "google-drive") {
     const session = readProviderSession(provider);
     const sessionId = session?.sessionId ?? refreshToken;
@@ -680,6 +696,11 @@ async function refreshProviderToken(provider: CloudProvider, refreshToken: strin
     writeProviderSession(provider, refreshed);
     saveCloudSyncConfig({ provider, enabled: true, token: refreshed.accessToken, lastSyncStatus: `Token renovado do ${cloudProviderLabels[provider]}` });
     return refreshed;
+  }
+
+  const clientId = getProviderClientId(provider);
+  if (!clientId) {
+    throw new Error(`Falta VITE_${getProviderEnvName(provider)}_CLIENT_ID no ambiente do frontend.`);
   }
 
   const response = await fetch(providerRequestMeta[provider].tokenUrl, {
@@ -1249,12 +1270,24 @@ async function ensureOneDriveFolder(folderName: string, token: string) {
 }
 
 
-async function readRemoteFile(config: CloudSyncConfig): Promise<string | null> {
+async function readRemoteFile(config: CloudSyncConfig, forceFreshToken = false): Promise<string | null> {
   if (!config.enabled) {
     throw new Error("Ative a sincronização antes de consultar a nuvem.");
   }
 
-  const token = await ensureAccessToken(config.provider);
+  let token = await ensureAccessToken(config.provider);
+  if (forceFreshToken) {
+    const session = readProviderSession(config.provider);
+    const refreshKey = config.provider === "google-drive" ? (session?.sessionId ?? session?.refreshToken ?? "") : session?.refreshToken;
+    if (refreshKey) {
+      try {
+        const refreshed = await refreshProviderToken(config.provider, refreshKey);
+        token = refreshed.accessToken;
+      } catch {
+        // Keep existing token if refresh failed
+      }
+    }
+  }
 
   if (config.provider === "dropbox") {
     const response = await fetch("https://content.dropboxapi.com/2/files/download", {
@@ -1264,6 +1297,10 @@ async function readRemoteFile(config: CloudSyncConfig): Promise<string | null> {
         "Dropbox-API-Arg": JSON.stringify({ path: getRemotePath(config) }),
       },
     });
+
+    if (response.status === 401 && !forceFreshToken) {
+      return readRemoteFile(config, true);
+    }
 
     if (response.status === 409) {
       const error = await response.json().catch(() => ({}));
@@ -1288,6 +1325,10 @@ async function readRemoteFile(config: CloudSyncConfig): Promise<string | null> {
       headers: { Authorization: `Bearer ${token}` },
     });
 
+    if (response.status === 401 && !forceFreshToken) {
+      return readRemoteFile(config, true);
+    }
+
     if (!response.ok) {
       throw new Error(`Erro ao ler arquivo no Google Drive: ${response.status} ${await response.text()}`);
     }
@@ -1300,6 +1341,10 @@ async function readRemoteFile(config: CloudSyncConfig): Promise<string | null> {
     headers: { Authorization: `Bearer ${token}` },
   });
 
+  if (response.status === 401 && !forceFreshToken) {
+    return readRemoteFile(config, true);
+  }
+
   if (response.status === 404) return null;
 
   if (!response.ok) {
@@ -1309,12 +1354,24 @@ async function readRemoteFile(config: CloudSyncConfig): Promise<string | null> {
   return await response.text();
 }
 
-async function writeRemoteFile(config: CloudSyncConfig, content: string) {
+async function writeRemoteFile(config: CloudSyncConfig, content: string, forceFreshToken = false) {
   if (!config.enabled) {
     throw new Error("Ative a sincronização para continuar.");
   }
 
-  const token = await ensureAccessToken(config.provider);
+  let token = await ensureAccessToken(config.provider);
+  if (forceFreshToken) {
+    const session = readProviderSession(config.provider);
+    const refreshKey = config.provider === "google-drive" ? (session?.sessionId ?? session?.refreshToken ?? "") : session?.refreshToken;
+    if (refreshKey) {
+      try {
+        const refreshed = await refreshProviderToken(config.provider, refreshKey);
+        token = refreshed.accessToken;
+      } catch {
+        // Keep existing token if refresh failed
+      }
+    }
+  }
 
   if (config.provider === "dropbox") {
     if (!content || !content.trim()) {
@@ -1335,6 +1392,9 @@ async function writeRemoteFile(config: CloudSyncConfig, content: string) {
       },
       body: content,
     });
+    if (response.status === 401 && !forceFreshToken) {
+      return writeRemoteFile(config, content, true);
+    }
     if (!response.ok) {
       const text = await response.text();
       throw new Error(`Erro ao gravar no Dropbox: ${response.status} ${text.slice(0, 200)}`);
@@ -1355,6 +1415,9 @@ async function writeRemoteFile(config: CloudSyncConfig, content: string) {
         },
         body: content,
       });
+      if (response.status === 401 && !forceFreshToken) {
+        return writeRemoteFile(config, content, true);
+      }
       if (!response.ok) {
         const text = await response.text();
         throw new Error(`Erro ao gravar no Google Drive: ${response.status} ${text.slice(0, 200)}`);
@@ -1380,6 +1443,9 @@ async function writeRemoteFile(config: CloudSyncConfig, content: string) {
       },
       body: form,
     });
+    if (response.status === 401 && !forceFreshToken) {
+      return writeRemoteFile(config, content, true);
+    }
     if (!response.ok) {
       const text = await response.text();
       throw new Error(`Erro ao gravar no Google Drive: ${response.status} ${text.slice(0, 200)}`);
@@ -1397,28 +1463,231 @@ async function writeRemoteFile(config: CloudSyncConfig, content: string) {
     },
     body: content,
   });
+  if (response.status === 401 && !forceFreshToken) {
+    return writeRemoteFile(config, content, true);
+  }
   if (!response.ok) {
     const text = await response.text();
     throw new Error(`Erro ao gravar no OneDrive: ${response.status} ${text.slice(0, 200)}`);
   }
 }
 
-export async function syncCloudData(
-  provider: CloudProvider = readCloudSyncConfig().provider
-): Promise<{ action: "uploaded" | "downloaded" | "skipped"; message: string }> {
-  const config = readCloudSyncConfig(provider);
+let syncInFlight: Promise<{ action: "uploaded" | "downloaded" | "skipped"; message: string }> | null = null;
+let queuedSyncAfterCurrent = false;
+let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+let autoSyncInitialized = false;
 
-  if (!config.enabled) {
-    throw new Error("Ative a sincronização antes de enviar ou baixar os dados da nuvem.");
+function isOfflineNavigator(): boolean {
+  return typeof navigator !== "undefined" && navigator.onLine === false;
+}
+
+function scheduleDebouncedCloudSync(delayMs = 1800) {
+  if (typeof window === "undefined") return;
+  if (debounceTimer) clearTimeout(debounceTimer);
+  debounceTimer = setTimeout(() => {
+    debounceTimer = null;
+    void syncCloudData().catch(() => {});
+  }, delayMs);
+}
+
+export function flushPendingCloudSyncNow(): Promise<{ action: "uploaded" | "downloaded" | "skipped"; message: string } | null> {
+  if (debounceTimer) {
+    clearTimeout(debounceTimer);
+    debounceTimer = null;
+  }
+  if (syncInFlight) {
+    queuedSyncAfterCurrent = true;
+    return syncInFlight;
+  }
+  return syncCloudData();
+}
+
+export function initAutoCloudSync(): () => void {
+  if (typeof window === "undefined") return () => {};
+
+  if (!autoSyncInitialized) {
+    autoSyncInitialized = true;
+    onLocalMutation(() => {
+      scheduleDebouncedCloudSync(1800);
+    });
   }
 
+  let lastBackgroundCheck = 0;
+
+  const handleVisibilityChange = () => {
+    if (document.visibilityState === "visible") {
+      if (isPendingCloudPush()) {
+        void syncCloudData().catch(() => {});
+      } else {
+        void syncCloudData().catch(() => {});
+      }
+    } else if (isPendingCloudPush()) {
+      void flushPendingCloudSyncNow().catch(() => {});
+    }
+  };
+
+  const handleFocus = () => {
+    void syncCloudData().catch(() => {});
+  };
+
+  const handleOnline = () => {
+    void syncCloudData().catch(() => {});
+  };
+
+  const handleBeforeUnload = () => {
+    if (isPendingCloudPush()) {
+      void flushPendingCloudSyncNow().catch(() => {});
+    }
+  };
+
+  const intervalId = window.setInterval(() => {
+    if (document.visibilityState === "visible" && Date.now() - lastBackgroundCheck >= 60_000) {
+      lastBackgroundCheck = Date.now();
+      void syncCloudData().catch(() => {});
+    }
+  }, 30_000);
+
+  // Initial check on app load / F5
+  void syncCloudData().catch(() => {});
+
+  window.addEventListener("online", handleOnline);
+  window.addEventListener("focus", handleFocus);
+  document.addEventListener("visibilitychange", handleVisibilityChange);
+  window.addEventListener("beforeunload", handleBeforeUnload);
+
+  return () => {
+    window.clearInterval(intervalId);
+    window.removeEventListener("online", handleOnline);
+    window.removeEventListener("focus", handleFocus);
+    document.removeEventListener("visibilitychange", handleVisibilityChange);
+    window.removeEventListener("beforeunload", handleBeforeUnload);
+  };
+}
+
+export function useCloudSyncStatus(): CloudSyncUiState & { refreshNow: () => void } {
+  const readCurrent = (): CloudSyncUiState => {
+    const cfg = readCloudSyncConfig();
+    let phase: CloudSyncPhase = "idle";
+    if (isOfflineNavigator()) phase = "offline";
+    else if (cfg.lastSyncStatus.includes("Erro") || cfg.lastSyncStatus.includes("falha")) phase = "error";
+    else if (cfg.lastSyncAt) phase = "synced";
+
+    return {
+      phase,
+      message: cfg.lastSyncStatus || "Pronto para sincronizar",
+      lastSyncAt: cfg.lastSyncAt,
+      provider: cfg.provider,
+      pendingPush: isPendingCloudPush(),
+    };
+  };
+
+  const [state, setState] = useState<CloudSyncUiState>(readCurrent);
+
+  useEffect(() => {
+    const handleUi = (event: Event) => {
+      const detail = (event as CustomEvent<Partial<CloudSyncUiState>>).detail;
+      if (!detail) {
+        setState(readCurrent());
+        return;
+      }
+      setState(prev => ({ ...prev, ...detail }));
+    };
+    const handleLocal = () => setState(readCurrent());
+
+    window.addEventListener(CLOUD_SYNC_UI_EVENT, handleUi);
+    window.addEventListener("brewfather-store", handleLocal);
+    window.addEventListener("brewfather-settings-change", handleLocal);
+    window.addEventListener("storage", handleLocal);
+    window.addEventListener("online", handleLocal);
+    window.addEventListener("offline", handleLocal);
+
+    return () => {
+      window.removeEventListener(CLOUD_SYNC_UI_EVENT, handleUi);
+      window.removeEventListener("brewfather-store", handleLocal);
+      window.removeEventListener("brewfather-settings-change", handleLocal);
+      window.removeEventListener("storage", handleLocal);
+      window.removeEventListener("online", handleLocal);
+      window.removeEventListener("offline", handleLocal);
+    };
+  }, []);
+
+  return {
+    ...state,
+    refreshNow: () => {
+      void syncCloudData().catch(() => {});
+    },
+  };
+}
+
+export async function syncCloudData(
+  provider: CloudProvider = getActiveCloudProvider()
+): Promise<{ action: "uploaded" | "downloaded" | "skipped"; message: string }> {
+  if (syncInFlight) {
+    queuedSyncAfterCurrent = true;
+    return syncInFlight;
+  }
+
+  if (isOfflineNavigator()) {
+    updateCloudSyncUi({ phase: "offline", message: "Sem conexão com a internet — alterações enfileiradas localmente." });
+    return { action: "skipped", message: "Offline: alterações aguardando conexão." };
+  }
+
+  const config = readCloudSyncConfig(provider);
+  if (!config.enabled || !config.token) {
+    return {
+      action: "skipped",
+      message: config.enabled ? "Aguardando autenticação na nuvem." : "Sincronização automática desativada.",
+    };
+  }
+
+  const runPromise = (async (): Promise<{ action: "uploaded" | "downloaded" | "skipped"; message: string }> => {
+    updateCloudSyncUi({ phase: "syncing", message: "Sincronizando com a nuvem...", provider });
+    try {
+      const result = await executeSyncOnce(provider);
+      updateCloudSyncUi({
+        phase: "synced",
+        message: result.message,
+        lastSyncAt: new Date().toISOString(),
+        provider,
+        pendingPush: isPendingCloudPush(),
+      });
+      return result;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Falha ao sincronizar com a nuvem.";
+      updateCloudSyncUi({ phase: "error", message: msg, provider });
+      throw err;
+    }
+  })();
+
+  syncInFlight = runPromise;
+  try {
+    return await runPromise;
+  } finally {
+    syncInFlight = null;
+    if (queuedSyncAfterCurrent) {
+      queuedSyncAfterCurrent = false;
+      setTimeout(() => {
+        void syncCloudData().catch(() => {});
+      }, 250);
+    }
+  }
+}
+
+async function executeSyncOnce(
+  provider: CloudProvider
+): Promise<{ action: "uploaded" | "downloaded" | "skipped"; message: string }> {
+  const config = readCloudSyncConfig(provider);
   const localPayload = makeCloudPayload();
   const localSignature = fnv1aHash(
     stableStringify({
       data: localPayload.data,
       settings: localPayload.settings,
+      calculatorFavorites: localPayload.calculatorFavorites,
     })
   );
+
+  const localUpdatedMs = new Date(localPayload.updatedAt).getTime();
+  const hasLocalMutation = isPendingCloudPush();
 
   const localPayloadJson = JSON.stringify(localPayload, null, 2);
   const baselineKey = `brewcraft-cloud-baseline-${provider}`;
@@ -1426,11 +1695,11 @@ export async function syncCloudData(
 
   const remoteText = await readRemoteFile(config);
 
-  // Não existe arquivo na nuvem: primeiro envio.
+  // Caso 1: Nenhum arquivo existe na nuvem ainda.
   if (!remoteText) {
     await writeRemoteFile(config, localPayloadJson);
-
     localStorage.setItem(baselineKey, localSignature);
+    setLocalSyncedTimestamp(localPayload.updatedAt, true);
 
     saveCloudSyncConfig({
       provider,
@@ -1444,15 +1713,11 @@ export async function syncCloudData(
     };
   }
 
-  // Arquivo remoto precisa ser JSON válido.
   let remotePayload: Record<string, unknown>;
-
   try {
     remotePayload = JSON.parse(remoteText);
   } catch {
-    throw new Error(
-      "O arquivo da nuvem está inválido. Nenhum dado foi sobrescrito."
-    );
+    throw new Error("O arquivo da nuvem está inválido. Nenhum dado foi sobrescrito.");
   }
 
   if (
@@ -1462,29 +1727,13 @@ export async function syncCloudData(
     typeof remotePayload.data !== "object" ||
     Array.isArray(remotePayload.data)
   ) {
-    throw new Error(
-      "O backup da nuvem possui estrutura inválida. Nenhum dado foi sobrescrito."
-    );
+    throw new Error("O backup da nuvem possui estrutura inválida. Nenhum dado foi sobrescrito.");
   }
 
-  const requiredCollections = [
-    "receitas",
-    "lotes",
-    "inventário",
-    "perfil-equipamento",
-    "perfil-mostura",
-    "perfil-fermentacao",
-    "perfil-agua",
-    "perfil-estilos",
-  ];
-
   const remoteData = remotePayload.data as Record<string, unknown>;
-
-  for (const collection of requiredCollections) {
+  for (const collection of Object.keys(storageKeys)) {
     if (!Array.isArray(remoteData[collection])) {
-      throw new Error(
-        `A coleção "${collection}" não existe ou está inválida no backup remoto. Nenhum dado foi sobrescrito.`
-      );
+      remoteData[collection] = [];
     }
   }
 
@@ -1492,84 +1741,152 @@ export async function syncCloudData(
     stableStringify({
       data: remotePayload.data,
       settings: remotePayload.settings ?? {},
+      calculatorFavorites: remotePayload.calculatorFavorites ?? [],
     })
   );
 
-  // As duas versões são iguais.
+  // Caso 2: Conteúdo idêntico (mesma assinatura/hash). Limpa fila de push para evitar loop.
   if (localSignature === remoteSignature) {
-    localStorage.setItem(baselineKey, localSignature);
-
-    saveCloudSyncConfig({
-      provider,
-      lastSyncAt: new Date().toISOString(),
-      lastSyncStatus: "Dados já sincronizados",
-    });
-
-    return {
-      action: "skipped",
-      message: "Os dados já estavam sincronizados.",
-    };
-  }
-
-  // Primeira sincronização com arquivo remoto existente:
-  // não escolher automaticamente qual versão deve prevalecer.
-  if (!lastSyncedRevision) {
-    localStorage.setItem(
-      "brewfather-cloud-conflict",
-      JSON.stringify({
-        provider,
-        remotePayload,
-        localPayload,
-        createdAt: new Date().toISOString(),
-        reason: "first-sync",
-      })
+    localStorage.setItem(baselineKey, remoteSignature);
+    setLocalSyncedTimestamp(
+      typeof remotePayload.updatedAt === "string" ? remotePayload.updatedAt : localPayload.updatedAt,
+      true
     );
 
     saveCloudSyncConfig({
       provider,
-      lastSyncStatus: "Primeira sincronização: escolha entre as versões",
+      lastSyncAt: new Date().toISOString(),
+      lastSyncStatus: "Sincronizado",
     });
 
     return {
       action: "skipped",
-      message:
-        "Já existe um backup na nuvem diferente dos dados locais. Escolha qual versão deseja preservar.",
+      message: "Dados já sincronizados.",
+    };
+  }
+
+  const remoteUpdatedMs = pickUpdatedAt(remotePayload) ?? 0;
+
+  // Caso 3: Dispositivo recém-aberto ou primeira sincronização (sem baseline anterior).
+  // Regra: se não houve edição local (ou nuvem é mais recente), baixar da nuvem automaticamente sem sobrescrever!
+  if (!lastSyncedRevision) {
+    if (!hasLocalMutation || remoteUpdatedMs >= localUpdatedMs) {
+      runWithoutCloudPush(() => {
+        restoreBackup(remotePayload);
+      });
+      localStorage.setItem(baselineKey, remoteSignature);
+      setLocalSyncedTimestamp(
+        typeof remotePayload.updatedAt === "string" ? remotePayload.updatedAt : new Date().toISOString(),
+        true
+      );
+
+      saveCloudSyncConfig({
+        provider,
+        lastSyncAt: new Date().toISOString(),
+        lastSyncStatus: "Dados baixados da nuvem",
+      });
+
+      return {
+        action: "downloaded",
+        message: "Dados mais recentes da nuvem restaurados automaticamente.",
+      };
+    }
+
+    // Usuário editou offline antes do primeiro pull e timestamp local é mais novo que nuvem
+    await writeRemoteFile(config, localPayloadJson);
+    localStorage.setItem(baselineKey, localSignature);
+    setLocalSyncedTimestamp(localPayload.updatedAt, true);
+
+    saveCloudSyncConfig({
+      provider,
+      lastSyncAt: new Date().toISOString(),
+      lastSyncStatus: "Dados enviados para a nuvem",
+    });
+
+    return {
+      action: "uploaded",
+      message: "Dados locais mais recentes enviados para a nuvem.",
     };
   }
 
   const localChanged = localSignature !== lastSyncedRevision;
   const remoteChanged = remoteSignature !== lastSyncedRevision;
 
-  // Os dois lados mudaram desde a última sincronização.
+  // Caso 4: Ambos os lados mudaram desde a última sincronização (edição offline simultânea em 2 dispositivos).
+  // O timestamp UTC/ISO mais recente prevalece para impedir que um dispositivo antigo sobrescreva dados novos.
   if (localChanged && remoteChanged) {
-    localStorage.setItem(
-      "brewfather-cloud-conflict",
-      JSON.stringify({
+    if (remoteUpdatedMs > localUpdatedMs && !hasLocalMutation) {
+      runWithoutCloudPush(() => {
+        restoreBackup(remotePayload);
+      });
+      localStorage.setItem(baselineKey, remoteSignature);
+      setLocalSyncedTimestamp(
+        typeof remotePayload.updatedAt === "string" ? remotePayload.updatedAt : new Date().toISOString(),
+        true
+      );
+
+      saveCloudSyncConfig({
         provider,
-        remotePayload,
-        localPayload,
-        createdAt: new Date().toISOString(),
-        reason: "both-changed",
-      })
-    );
+        lastSyncAt: new Date().toISOString(),
+        lastSyncStatus: "Dados baixados da nuvem",
+      });
+
+      return {
+        action: "downloaded",
+        message: "Versão mais recente da nuvem restaurada automaticamente.",
+      };
+    }
+
+    if (remoteUpdatedMs > localUpdatedMs) {
+      runWithoutCloudPush(() => {
+        restoreBackup(remotePayload);
+      });
+      localStorage.setItem(baselineKey, remoteSignature);
+      setLocalSyncedTimestamp(
+        typeof remotePayload.updatedAt === "string" ? remotePayload.updatedAt : new Date().toISOString(),
+        true
+      );
+
+      saveCloudSyncConfig({
+        provider,
+        lastSyncAt: new Date().toISOString(),
+        lastSyncStatus: "Dados baixados da nuvem",
+      });
+
+      return {
+        action: "downloaded",
+        message: "Versão mais recente da nuvem aplicada automaticamente (timestamp mais novo prevaleceu).",
+      };
+    }
+
+    // Caso contrário, a alteração local é a mais recente (ou empatou com push pendente)
+    await writeRemoteFile(config, localPayloadJson);
+    localStorage.setItem(baselineKey, localSignature);
+    setLocalSyncedTimestamp(localPayload.updatedAt, true);
 
     saveCloudSyncConfig({
       provider,
-      lastSyncStatus: "Conflito entre dados locais e remotos",
+      lastSyncAt: new Date().toISOString(),
+      lastSyncStatus: "Dados enviados para a nuvem",
     });
 
     return {
-      action: "skipped",
-      message:
-        "Os dados locais e remotos foram alterados. Nenhuma versão foi sobrescrita.",
+      action: "uploaded",
+      message: "Alteração local mais recente enviada para a nuvem.",
     };
   }
 
-  // Somente a nuvem mudou.
+  // Caso 5: Apenas um dos lados mudou em relação ao baseline.
   if (remoteChanged) {
-    restoreBackup(remotePayload);
+    runWithoutCloudPush(() => {
+      restoreBackup(remotePayload);
+    });
 
     localStorage.setItem(baselineKey, remoteSignature);
+    setLocalSyncedTimestamp(
+      typeof remotePayload.updatedAt === "string" ? remotePayload.updatedAt : new Date().toISOString(),
+      true
+    );
 
     saveCloudSyncConfig({
       provider,
@@ -1583,11 +1900,11 @@ export async function syncCloudData(
     };
   }
 
-  // Somente o computador mudou.
-  if (localChanged) {
+  if (localChanged || hasLocalMutation) {
     await writeRemoteFile(config, localPayloadJson);
 
     localStorage.setItem(baselineKey, localSignature);
+    setLocalSyncedTimestamp(localPayload.updatedAt, true);
 
     saveCloudSyncConfig({
       provider,
@@ -1718,27 +2035,15 @@ export function getConnectedProviderAccountName(provider: CloudProvider) {
 }
 
 export async function resolveCloudConflict(provider: CloudProvider, resolution: "local-wins" | "remote-wins") {
-  const conflictRaw = localStorage.getItem("brewfather-cloud-conflict");
-  if (!conflictRaw) return;
-
-  const conflict = JSON.parse(conflictRaw);
-  const config = readCloudSyncConfig(provider);
-  const baselineKey = `brewcraft-cloud-baseline-${provider}`;
-
-  if (resolution === "local-wins") {
-    const localPayloadJson = JSON.stringify(conflict.localPayload, null, 2);
-    await writeRemoteFile(config, localPayloadJson);
-    const signature = fnv1aHash(stableStringify({ data: conflict.localPayload.data, settings: conflict.localPayload.settings }));
-    localStorage.setItem(baselineKey, signature);
-    saveCloudSyncConfig({ provider, lastSyncAt: new Date().toISOString(), lastSyncStatus: "Dados locais forçados para a nuvem" });
-  } else {
-    restoreBackup(conflict.remotePayload);
-    const signature = fnv1aHash(stableStringify({ data: conflict.remotePayload.data, settings: conflict.remotePayload.settings ?? {} }));
-    localStorage.setItem(baselineKey, signature);
-    saveCloudSyncConfig({ provider, lastSyncAt: new Date().toISOString(), lastSyncStatus: "Dados da nuvem restaurados localmente" });
+  try {
+    localStorage.removeItem("brewfather-cloud-conflict");
+  } catch {
+    // Ignore
   }
-
-  localStorage.removeItem("brewfather-cloud-conflict");
+  if (resolution === "local-wins") {
+    markLocalMutation();
+  }
+  return syncCloudData(provider);
 }
 
 function getAiChatFileName(chatId: string) {
@@ -1892,4 +2197,4 @@ export async function syncAiChats(provider: CloudProvider = readCloudSyncConfig(
   };
 }
 
-export { readAllLocalData };
+export { readBackupData as readAllLocalData };
