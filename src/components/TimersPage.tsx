@@ -41,6 +41,7 @@ import {
   removeTimer,
   readDevices,
 } from "@/lib/device-persistence";
+import { sendTimerNotification } from "@/lib/notifications";
 import {
   createTimer,
   renameTimer,
@@ -286,6 +287,10 @@ export default function TimersPage() {
       upsertTimer(next);
       if (typeof BroadcastChannel !== "undefined") {
         new BroadcastChannel("brewcraft-timers").postMessage(next);
+      }
+      if (["start", "pause", "complete"].includes(action)) {
+        const statusMap = { start: "started" as const, pause: "paused" as const, complete: "completed" as const };
+        sendTimerNotification(next.name, undefined, next.id, statusMap[action]);
       }
 
       if (["start", "pause", "complete"].includes(action)) {

@@ -1,5 +1,6 @@
 import { loadConfig } from "./config.js";
 import { startPolling, stopPolling, getHttpServer } from "./http-server.js";
+import { raptMqttClient } from "./mqtt-client.js";
 
 async function main(): Promise<void> {
   try {
@@ -12,6 +13,8 @@ async function main(): Promise<void> {
     if (config.RAPT_DEVICE_FILTER) {
       console.log(`Device filter: ${config.RAPT_DEVICE_FILTER}`);
     }
+    
+    await raptMqttClient.connect();
     
     const server = getHttpServer();
     
@@ -26,6 +29,7 @@ async function main(): Promise<void> {
     const shutdown = async (signal: string) => {
       console.log(`\nReceived ${signal}, shutting down gracefully...`);
       stopPolling();
+      await raptMqttClient.disconnect();
       
       server.close(() => {
         console.log("HTTP server closed");

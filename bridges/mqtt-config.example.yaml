@@ -1,0 +1,85 @@
+# BrewCraft Bridges - Unified MQTT Configuration
+# Copy to mqtt-config.yaml and customize
+
+mqtt:
+  broker_url: "mqtt://localhost:1883"
+  # For TLS:
+  # broker_url: "mqtts://mqtt.example.com:8883"
+  # tls_ca: "/path/to/ca.pem"
+  # tls_cert: "/path/to/client.pem"
+  # tls_key: "/path/to/client.key"
+  username: ""
+  password: ""
+  client_id_prefix: "brewcraft"
+  reconnect_period_ms: 5000
+  connect_timeout_ms: 30000
+
+homeassistant:
+  discovery_enabled: true
+  discovery_prefix: "homeassistant"
+  # Entity categories
+  # entity_category: "diagnostic" # for bridge sensors
+
+bridges:
+  tilt:
+    port: 3090
+    mqtt_enabled: true
+    mqtt_client_id: "brewcraft-tilt"
+    topics:
+      reading: "brewcraft/tilt/{color}/reading"
+      status: "brewcraft/tilt/{color}/status"
+      health: "brewcraft/bridge/tilt/health"
+    ha_discovery:
+      enabled: true
+      device_class: "specific_gravity"
+      unit: "SG"
+
+  ispindel:
+    port: 3091
+    mqtt_enabled: true
+    mqtt_client_id: "brewcraft-ispindel"
+    http_port: 3091
+    udp_port: 9501
+    auth_token: ""
+    topics:
+      reading: "brewcraft/ispindel/{device}/reading"
+      status: "brewcraft/ispindel/{device}/status"
+      health: "brewcraft/bridge/ispindel/health"
+    ha_discovery:
+      enabled: true
+      device_class: "specific_gravity"
+      unit: "SG"
+
+  rapt:
+    port: 3093
+    mqtt_enabled: true
+    mqtt_client_id: "brewcraft-rapt"
+    poll_interval_ms: 60000
+    topics:
+      reading: "brewcraft/rapt/{device_id}/reading"
+      status: "brewcraft/rapt/{device_id}/status"
+      health: "brewcraft/bridge/rapt/health"
+    ha_discovery:
+      enabled: true
+      device_class: "temperature"
+      unit: "°C"
+
+# BrewPi/BrewBlox Integration (optional)
+brewpi:
+  enabled: false
+  host: "192.168.1.100"
+  port: 80
+  api_key: ""
+  device_mapping:
+    - bridge_device_id: "fermenter1"
+      brewpi_device_id: "fermenter"
+      label: "Fermentador 1"
+
+brewblox:
+  enabled: false
+  spark_ip: "192.168.1.101"
+  api_port: 80
+  device_mapping:
+    - bridge_device_id: "fermenter1"
+      brewblox_block_id: "fermenter"
+      label: "Fermentador 1"

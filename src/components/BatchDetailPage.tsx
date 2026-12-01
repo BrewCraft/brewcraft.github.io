@@ -72,9 +72,10 @@ import {
   getNotificationPermission,
   NOTIFICATION_LIMITATION_NOTE,
   requestNotificationPermission,
-  sendLocalAlertNotification,
+  sendFermentationAlert,
   sendTestLocalNotification,
 } from "@/lib/notifications";
+import { sendTimerNotification } from "@/lib/notifications";
 import { remainingMs, startTimer, pauseTimer, resumeTimer, completeTimer, type SyncedTimer } from "@/lib/timer-sync";
 
 const mmss = (s: number) => `${String(Math.floor(Math.max(0, s) / 60)).padStart(2, "0")}:${String(Math.floor(Math.max(0, s) % 60)).padStart(2, "0")}`;
@@ -123,6 +124,7 @@ function useTimer(timerId: string, totalSec: number) {
         const completed = completeTimer(timer);
         setTimer(completed);
         upsertTimer(completed);
+sendTimerNotification(timer.name, undefined, timer.id);
       }
     }, 1000);
     return () => clearInterval(t);
@@ -391,7 +393,7 @@ export default function BatchDetailPage() {
       setAlertHistory(prev => [...accepted, ...prev]);
       accepted.forEach(e => {
         toast.warning(e.message);
-        sendLocalAlertNotification(e, b.name);
+        sendFermentationAlert(e, b.name);
       });
     }
   };

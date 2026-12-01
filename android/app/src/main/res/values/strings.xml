@@ -1,0 +1,42 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">BrewCraft</string>
+    <string name="title_activity_main">BrewCraft</string>
+    <string name="package_name">com.brewcraft.app</string>
+    <string name="custom_url_scheme">com.brewcraft.app</string>
+
+    <string name="timer_widget_name">Brew Timer</string>
+    <string name="timer_widget_description">Displays and controls your brew timer</string>
+    <string name="timer_widget_default_name">Brew Timer</string>
+    <string name="timer_widget_branding">BrewCraft</string>
+    <string name="timer_widget_status_idle">Ready</string>
+    <string name="timer_widget_status_running">Running</string>
+    <string name="timer_widget_status_paused">Paused</string>
+    <string name="timer_widget_status_completed">Completed</string>
+    <string name="timer_widget_btn_start">Start</string>
+    <string name="timer_widget_btn_pause">Pause</string>
+    <string name="timer_widget_btn_resume">Resume</string>
+    <string name="timer_widget_btn_reset">Reset</string>
+
+    <string name="fermentation_widget_name">Fermentation Monitor</string>
+    <string name="fermentation_widget_description">Monitors fermentation temperature and gravity</string>
+    <string name="fermentation_widget_default_batch">Select a batch</string>
+    <string name="fermentation_widget_branding">BrewCraft</string>
+    <string name="fermentation_widget_gravity_label">Gravity</string>
+    <string name="fermentation_widget_temp_label">Temp</string>
+    <string name="fermentation_widget_status_label">Status</string>
+    <string name="fermentation_widget_status_active">Active</string>
+    <string name="fermentation_widget_status_completed">Completed</string>
+    <string name="fermentation_widget_status_stalled">Stalled</string>
+    <string name="fermentation_widget_last_reading_label">Last</string>
+    <string name="fermentation_widget_just_now">Just now</string>
+    <string name="fermentation_widget_minutes_ago">%d min ago</string>
+    <string name="fermentation_widget_hours_ago">%d hr ago</string>
+    <string name="fermentation_widget_days_ago">%d days ago</string>
+    <string name="fermentation_widget_no_readings">No readings</string>
+    <string name="fermentation_widget_trend_up">Gravity rising</string>
+    <string name="fermentation_widget_trend_down">Gravity falling</string>
+    <string name="fermentation_widget_trend_stable">Stable</string>
+    <string name="fermentation_widget_no_alerts">No alerts</string>
+    <string name="fermentation_widget_alert_desc">Alert: %s</string>
+</resources>

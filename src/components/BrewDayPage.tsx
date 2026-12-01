@@ -1,11 +1,12 @@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { ArrowRight, CheckCircle2, Clock3, Droplets, FlaskConical, ListChecks, Plus, TimerReset } from "lucide-react";
+import { ArrowRight, CheckCircle2, Clock3, Download, Droplets, FlaskConical, ListChecks, Plus, QrCode, Smartphone, TimerReset } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useState } from "react";
 import { recipeStats, volumes } from "@/lib/recipe-calc";
 import { fmt, useRecipes } from "@/lib/store";
+import { QRCodeDisplay } from "@/components/ui/QRCodeDisplay";
 
 export default function BrewDayPage() {
   const [recipes] = useRecipes();
@@ -26,6 +27,7 @@ export default function BrewDayPage() {
 
   const stats = recipeStats(recipe);
   const vol = volumes(recipe.equipment);
+  const brewDayUrl = `${window.location.origin}/brewday/${recipe.id}`;
   const timeline = [
     { title: "Preparação", detail: `${recipe.fermentables.length} maltes · ${recipe.hops.length} lúpulos`, done: true },
     ...recipe.mashSteps.map(step => ({ title: step.name, detail: `${step.tempC}°C · ${step.minutes} min`, done: false })),
@@ -69,9 +71,22 @@ export default function BrewDayPage() {
             ))}
           </select>
         </div>
+        <Card className="shadow-card md:w-48 flex-shrink-0">
+          <CardContent className="p-4">
+            <QRCodeDisplay
+              data={brewDayUrl}
+              size={96}
+              label="Brew Day no Celular"
+              theme="light"
+            />
+            <p className="mt-2 text-xs text-center text-muted-foreground">
+              <Smartphone className="h-3 w-3 inline mr-1" />Escaneie para abrir no celular
+            </p>
+          </CardContent>
+        </Card>
       </div>
 
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-6">
         {[
           ["Volume final", `${fmt(vol.fermenter, 0)} L`, "volume"],
           ["OG", stats.og.toFixed(3), "SG"],
@@ -89,6 +104,30 @@ export default function BrewDayPage() {
             </CardContent>
           </Card>
         ))}
+        <Card className="shadow-card">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-xs uppercase tracking-[0.12em] text-muted-foreground flex items-center gap-1">
+              <QrCode className="h-3 w-3" />Brew Day no Celular
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="flex flex-col items-center">
+            <QRCodeDisplay
+              data={brewDayUrl}
+              size={120}
+              label="Escaneie para abrir o roteiro no celular durante a brassagem"
+              theme="light"
+            />
+            <Button
+              variant="outline"
+              size="sm"
+              className="mt-2 gap-1"
+              onClick={() => navigator.clipboard.writeText(brewDayUrl)}
+            >
+              <Download className="h-3 w-3" />
+              Copiar link
+            </Button>
+          </CardContent>
+        </Card>
       </div>
 
       <div className="grid gap-6 xl:grid-cols-[1.2fr_0.8fr]">

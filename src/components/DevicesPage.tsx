@@ -40,6 +40,15 @@ import {
   History,
   Zap,
   Database,
+  Package,
+  Download,
+  Upload,
+  RotateCcw,
+  AlertCircle,
+  CheckCircle,
+  Wrench,
+  Cloud,
+  RefreshCw as RefreshCwIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -69,6 +78,8 @@ import {
 } from "@/lib/notifications";
 import { uid, useBatches } from "@/lib/store";
 import { useSettings } from "@/lib/settings";
+import { apiClient } from "@/lib/api-client";
+import type { FirmwareManifest, OTAProgressResponse } from "@/lib/api-client";
 
 const TILT_COLORS = [
   { value: "Red", label: "Vermelho (Red)" },
@@ -166,6 +177,17 @@ export default function DevicesPage() {
   const [bridges, setBridges] = useState<BridgeStatus[]>(MOCK_BRIDGES);
   const [bridgeRefreshing, setBridgeRefreshing] = useState<Record<string, boolean>>({});
 
+  // Firmware state
+  const [firmwareTab, setFirmwareTab] = useState<"list" | "upload" | "check">("list");
+  const [firmwareKind, setFirmwareKind] = useState<"tilt" | "ispindel" | "rapt">("tilt");
+  const [firmwares, setFirmwares] = useState<FirmwareManifest[]>([]);
+  const [firmwareLoading, setFirmwareLoading] = useState(false);
+  const [firmwareError, setFirmwareError] = useState<string | null>(null);
+  const [selectedFirmware, setSelectedFirmware] = useState<FirmwareManifest | null>(null);
+  const [otaProgress, setOtaProgress] = useState<Record<string, OTAProgressResponse>>({});
+  const [uploadFile, setUploadFile] = useState<File | null>(null);
+  const [uploadManifest, setUploadManifest] = useState<FirmwareManifest | null>(null);
+
   const loadSnapshot = useCallback(() => {
     try {
       setDevices(readDevices());
@@ -230,6 +252,78 @@ export default function DevicesPage() {
       setBridgeRefreshing(prev => ({ ...prev, [bridgeName]: false }));
     }
   };
+
+  const fetchFirmwares = useCallback(async () => {
+    setFirmwareLoading(true);
+    setFirmwareError(null);
+    try {
+      const res = await apiClient.listFirmware(firmwareKind);
+      setFirmwares(res.firmwares ?? []);
+    } catch (err) {
+      setFirmwareError(err instanceof Error ? err.message : "Erro ao buscar firmware");
+    } finally {
+      setFirmwareLoading(false);
+    }
+  }, [firmwareKind]);
+
+  const handleCheckUpdate = useCallback(async (deviceId: string) => {
+    try {
+      const res = await apiClient.checkFirmwareUpdate(firmwareKind, deviceId);
+      toast.success(res.updateAvailable ? "Atualização disponível!" : "Já está na versão mais recente");
+      await fetchFirmwares();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erro ao verificar atualização");
+    }
+  }, [firmwareKind, fetchFirmwares]);
+
+  const handleTriggerUpdate = useCallback(async (deviceId: string) => {
+    try {
+      const res = await apiClient.triggerFirmwareUpdate(firmwareKind, deviceId);
+      setOtaProgress(prev => ({ ...prev, [deviceId]: res }));
+      toast.success("Atualização iniciada");
+      // Poll progress
+      const poll = setInterval(async () => {
+        try {
+          const prog = await apiClient.getOTAProgress(firmwareKind, deviceId);
+          setOtaProgress(p => ({ ...p, [deviceId]: prog }));
+          if (prog.status === "success" || prog.status === "failed" || prog.status === "rollback") {
+            clearInterval(poll);
+            toast[prog.status === "success" ? "success" : "error"](prog.status === "success" ? "Atualização concluída!" : `Atualização falhou: ${prog.error}`);
+            await fetchFirmwares();
+          }
+        } catch { clearInterval(poll); }
+      }, 5000);
+      return () => clearInterval(poll);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erro ao iniciar atualização");
+    }
+  }, [firmwareKind, fetchFirmwares]);
+
+  const handleUploadFirmware = useCallback(async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!uploadFile) { toast.error("Selecione um arquivo"); return; }
+    if (!uploadManifest && firmwareKind !== "rapt") { toast.error("Preencha o manifesto (JSON)"); return; }
+    const formData = new FormData();
+    formData.append("file", uploadFile);
+    if (uploadManifest) formData.append("manifest", JSON.stringify(uploadManifest));
+    formData.append("kind", firmwareKind);
+    setFirmwareLoading(true);
+    try {
+      const res = await apiClient.uploadFirmware(formData);
+      toast.success(res.success ? `Firmware ${res.version} enviado!` : `Erro: ${res.error}`);
+      setUploadFile(null);
+      setUploadManifest(null);
+      await fetchFirmwares();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erro no upload");
+    } finally {
+      setFirmwareLoading(false);
+    }
+  }, [firmwareKind, uploadFile, uploadManifest, fetchFirmwares]);
+
+  useEffect(() => {
+    fetchFirmwares();
+  }, [fetchFirmwares]);
 
   const filteredDevices = useMemo(
     () =>
@@ -557,6 +651,7 @@ export default function DevicesPage() {
             Alertas {activeAlerts.length > 0 ? `(${activeAlerts.length} ativos)` : `(${alerts.length})`}
           </TabsTrigger>
           <TabsTrigger value="adapters">Adaptadores (Etapa 3)</TabsTrigger>
+          <TabsTrigger value="firmware">Firmware</TabsTrigger>
         </TabsList>
 
         <TabsContent value="devices" className="space-y-4">
@@ -941,6 +1036,302 @@ export default function DevicesPage() {
                   </p>
                 </div>
               </div>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="firmware" className="space-y-4">
+          {/* Device kind selector */}
+          <Card className="shadow-card">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-lg">
+                <Package className="h-5 w-5 text-primary" />Gerenciamento de Firmware
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="flex flex-wrap items-center gap-4">
+                <div className="flex items-center gap-2">
+                  <Label className="text-sm">Tipo de dispositivo:</Label>
+                  <Select value={firmwareKind} onValueChange={v => { setFirmwareKind(v as "tilt" | "ispindel" | "rapt"); setFirmwareTab("list"); }}>
+                    <SelectTrigger className="w-[180px]"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="tilt">Tilt Hydrometer</SelectItem>
+                      <SelectItem value="ispindel">iSpindel</SelectItem>
+                      <SelectItem value="rapt">RAPT Pill</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="flex items-center gap-2 border-l pl-4">
+                  <Button
+                    variant={firmwareTab === "list" ? "default" : "outline"}
+                    size="sm"
+                    onClick={() => setFirmwareTab("list")}
+                  >
+                    <Package className="h-3.5 w-3.5 mr-1.5" />Lista
+                  </Button>
+                  <Button
+                    variant={firmwareTab === "check" ? "default" : "outline"}
+                    size="sm"
+                    onClick={() => setFirmwareTab("check")}
+                  >
+                    <RefreshCwIcon className="h-3.5 w-3.5 mr-1.5" />Verificar atualizações
+                  </Button>
+                  <Button
+                    variant={firmwareTab === "upload" ? "default" : "outline"}
+                    size="sm"
+                    onClick={() => setFirmwareTab("upload")}
+                  >
+                    <Upload className="h-3.5 w-3.5 mr-1.5" />Enviar firmware
+                  </Button>
+                </div>
+                <div className="ml-auto flex items-center gap-2">
+                  {firmwareError && (
+                    <Badge variant="destructive" className="gap-1">
+                      <AlertCircle className="h-3 w-3" />{firmwareError}
+                    </Badge>
+                  )}
+                  <Button variant="outline" size="sm" onClick={fetchFirmwares} disabled={firmwareLoading}>
+                    {firmwareLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+                  </Button>
+                </div>
+              </div>
+
+              {firmwareTab === "list" && (
+                <div className="space-y-4">
+                  {firmwareLoading ? (
+                    <div className="flex justify-center py-8">
+                      <Loader2 className="h-8 w-8 animate-spin text-primary" />
+                    </div>
+                  ) : firmwares.length === 0 ? (
+                    <Alert variant="outline">
+                      <Package className="h-4 w-4" />
+                      <AlertTitle>Nenhum firmware encontrado</AlertTitle>
+                      <AlertDescription>
+                        Não há versões de firmware cadastradas para {KIND_LABELS[firmwareKind]}. Use a aba "Enviar firmware" para adicionar a primeira versão.
+                      </AlertDescription>
+                    </Alert>
+                  ) : (
+                    <ScrollArea className="max-h-[500px]">
+                      <Table>
+                        <TableHeader>
+                          <TableRow className="bg-muted/50">
+                            <TableHead className="w-32">Versão</TableHead>
+                            <TableHead className="w-40">Dispositivo</TableHead>
+                            <TableHead className="w-40">Data</TableHead>
+                            <TableHead>Changelog</TableHead>
+                            <TableHead className="w-32">Status</TableHead>
+                            <TableHead className="w-48">Ações</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {firmwares.map((fw: FirmwareManifest) => (
+                            <TableRow key={fw.version}>
+                              <TableCell className="font-mono font-medium">
+                                <Badge variant="outline">{fw.version}</Badge>
+                              </TableCell>
+                              <TableCell className="text-sm">
+                                {fw.deviceModel || "Universal"}
+                                {fw.deviceId && <span className="text-xs text-muted-foreground ml-2">({fw.deviceId})</span>}
+                              </TableCell>
+                              <TableCell className="text-xs text-muted-foreground font-mono">
+                                {fw.createdAt ? new Date(fw.createdAt).toLocaleString(locale) : "—"}
+                              </TableCell>
+                              <TableCell className="text-sm max-w-xs truncate">
+                                {fw.changelog || "—"}
+                              </TableCell>
+                              <TableCell>
+                                <Badge variant={
+                                  fw.isLatest ? "default" :
+                                  fw.deprecated ? "secondary" : "outline"
+                                } className="gap-1">
+                                  {fw.isLatest && <CheckCircle className="h-3 w-3" />}
+                                  {fw.isLatest ? "Atual" : fw.deprecated ? "Depreciado" : "Disponível"}
+                                </Badge>
+                              </TableCell>
+                              <TableCell>
+                                <div className="flex items-center gap-1.5">
+                                  <Button variant="ghost" size="icon" onClick={() => handleCheckUpdate(fw.deviceId || "")} aria-label="Verificar atualização">
+                                    <RefreshCwIcon className="h-3.5 w-3.5" />
+                                  </Button>
+                                  <Button variant="ghost" size="icon" onClick={() => handleTriggerUpdate(fw.deviceId || "")} aria-label="Iniciar atualização OTA">
+                                    <Cloud className="h-3.5 w-3.5" />
+                                  </Button>
+                                  {otaProgress[fw.deviceId] && (
+                                    <Badge variant="outline" className="text-xs gap-1">
+                                      <Loader2 className="h-3 w-3 animate-spin" />
+                                      {otaProgress[fw.deviceId].progress || 0}%
+                                    </Badge>
+                                  )}
+                                </div>
+                              </TableCell>
+                            </TableRow>
+                          ))}
+                        </TableBody>
+                      </Table>
+                    </ScrollArea>
+                  )}
+                </div>
+              )}
+
+              {firmwareTab === "check" && (
+                <div className="space-y-4">
+                  <Card className="border-border/50">
+                    <CardContent className="pt-4">
+                      <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-center justify-between">
+                        <div>
+                          <h4 className="font-semibold">Verificar atualizações por dispositivo</h4>
+                          <p className="text-xs text-muted-foreground">Selecione um dispositivo cadastrado para verificar se há firmware mais recente disponível.</p>
+                        </div>
+                        <div className="flex flex-wrap gap-2 w-full sm:w-auto">
+                          {devices.filter(d => d.kind === firmwareKind).map(device => (
+                            <Button
+                              key={device.id}
+                              variant="outline"
+                              size="sm"
+                              onClick={() => handleCheckUpdate(device.id)}
+                              disabled={firmwareLoading}
+                            >
+                              {device.label} ({device.identifier})
+                            </Button>
+                          ))}
+                          {devices.filter(d => d.kind === firmwareKind).length === 0 && (
+                            <Badge variant="outline">Nenhum dispositivo {KIND_LABELS[firmwareKind]} cadastrado</Badge>
+                          )}
+                        </div>
+                      </div>
+                    </CardContent>
+                  </Card>
+                </div>
+              )}
+
+              {firmwareTab === "upload" && (
+                <form onSubmit={handleUploadFirmware} className="space-y-4">
+                  <Card className="border-border/50">
+                    <CardHeader>
+                      <CardTitle className="flex items-center gap-2">
+                        <Upload className="h-5 w-5 text-primary" />Enviar novo firmware
+                      </CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-4 pt-0">
+                      <div className="space-y-1.5">
+                        <Label>Arquivo de firmware (.bin, .hex, .elf)</Label>
+                        <Input
+                          type="file"
+                          accept=".bin,.hex,.elf"
+                          onChange={e => setUploadFile(e.target.files?.[0] ?? null)}
+                          disabled={firmwareLoading}
+                        />
+                        {uploadFile && (
+                          <p className="text-xs text-muted-foreground">Selecionado: {uploadFile.name} ({Math.round(uploadFile.size / 1024)} KB)</p>
+                        )}
+                      </div>
+
+                      {firmwareKind !== "rapt" && (
+                        <div className="space-y-1.5">
+                          <Label>Manifesto do firmware (JSON)</Label>
+                          <p className="text-xs text-muted-foreground">
+                            Obrigatório para Tilt e iSpindel. Inclua version, deviceModel, changelog, checksum, etc.
+                          </p>
+                          <ScrollArea className="max-h-48">
+                            <textarea
+                              className="w-full font-mono text-xs p-2 rounded border border-input bg-background"
+                              rows={10}
+                              placeholder={`{
+  "version": "1.2.3",
+  "deviceModel": "iSpindel 7.0",
+  "changelog": "Melhorias na estabilidade WiFi",
+  "checksum": "sha256:...",
+  "minHardwareVersion": "7.0",
+  "releaseDate": "2024-01-15"
+}`}
+                              onChange={e => {
+                                try {
+                                  setUploadManifest(JSON.parse(e.target.value));
+                                } catch {
+                                  setUploadManifest(null);
+                                }
+                              }}
+                              defaultValue={uploadManifest ? JSON.stringify(uploadManifest, null, 2) : ""}
+                              disabled={firmwareLoading}
+                            />
+                          </ScrollArea>
+                          {uploadManifest && (
+                            <p className="text-xs text-emerald-600 dark:text-emerald-400">Manifesto válido ✓</p>
+                          )}
+                        </div>
+                      )}
+
+                      <div className="flex justify-end gap-2 pt-2">
+                        <Button type="button" variant="outline" onClick={() => { setUploadFile(null); setUploadManifest(null); }}>
+                          Limpar
+                        </Button>
+                        <Button type="submit" disabled={firmwareLoading || !uploadFile}>
+                          {firmwareLoading ? (
+                            <>
+                              <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+                              Enviando...
+                            </>
+                          ) : (
+                            <>
+                              <Upload className="h-3.5 w-3.5 mr-1.5" />
+                              Enviar firmware
+                            </>
+                          )}
+                        </Button>
+                      </div>
+                    </CardContent>
+                  </Card>
+                </form>
+              )}
+
+              {/* OTA Progress Panel */}
+              {Object.keys(otaProgress).length > 0 && (
+                <Card className="border-primary/30 bg-primary/5">
+                  <CardHeader>
+                    <CardTitle className="flex items-center gap-2">
+                      <RotateCcw className="h-5 w-5 text-primary" />Atualizações OTA em andamento
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-2">
+                    {Object.entries(otaProgress).map(([deviceId, prog]) => (
+                      <div key={deviceId} className="space-y-1.5 p-3 rounded-lg border border-border bg-background">
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-2">
+                            <Badge variant={
+                              prog.status === "success" ? "default" :
+                              prog.status === "failed" ? "destructive" :
+                              prog.status === "rollback" ? "secondary" : "outline"
+                            } className="gap-1">
+                              {prog.status === "downloading" && <Download className="h-3 w-3" />}
+                              {prog.status === "flashing" && <Wrench className="h-3 w-3" />}
+                              {prog.status === "verifying" && <CheckCircle className="h-3 w-3" />}
+                              {prog.status === "success" && <CheckCircle2 className="h-3 w-3" />}
+                              {prog.status === "failed" && <AlertCircle className="h-3 w-3" />}
+                              {prog.status === "rollback" && <RotateCcw className="h-3 w-3" />}
+                              {prog.status || "Iniciando..."}
+                            </Badge>
+                            <span className="text-sm font-mono text-muted-foreground">Device: {deviceId}</span>
+                          </div>
+                          {prog.error && (
+                            <Badge variant="destructive" className="text-xs">{prog.error}</Badge>
+                          )}
+                        </div>
+                        {(prog.status === "downloading" || prog.status === "flashing") && prog.progress !== undefined && (
+                          <div className="w-full h-2 bg-muted rounded-full overflow-hidden">
+                            <div
+                              className="h-full bg-primary transition-all duration-300"
+                              style={{ width: `${Math.min(100, Math.max(0, prog.progress))}%` }}
+                            />
+                          </div>
+                        )}
+                        {prog.status === "failed" && prog.rollback && (
+                          <Badge variant="secondary" className="text-xs">Rollback automático iniciado</Badge>
+                        )}
+                      </div>
+                    ))}
+                  </CardContent>
+                </Card>
+              )}
             </CardContent>
           </Card>
         </TabsContent>

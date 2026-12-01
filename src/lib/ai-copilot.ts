@@ -14,7 +14,12 @@ import {
   type RecipeHop,
   type RecipeMisc,
   type RecipeYeast,
+  type Batch,
+  type Measurement,
 } from "./recipe-calc";
+import { runFullDiagnostics } from "./batch-diagnostics";
+import type { AlertConfig } from "./fermentation-monitor";
+import { optimizeRecipeCost } from "./cost-optimization";
 import { defaultSettings, normalizeSettings, type AppSettings } from "./settings-model";
 import { uid } from "./store";
 
@@ -85,6 +90,9 @@ export type CopilotIntentKind =
   | "recipe_analysis"
   | "recipe_creation"
   | "recipe_update"
+  | "recipe_suggestion"
+  | "batch_diagnostics"
+  | "cost_optimization"
   | "inventory_query"
   | "inventory_mutation"
   | "calculator"
@@ -231,7 +239,6 @@ export function executeCalculator(calcId: string, values: Values): { ok: true; c
   }
 }
 
-export type ProposalKind = "CREATE_RECIPE" | "UPDATE_RECIPE" | "ADD_INVENTORY";
 export type RecipeProposal = {
   kind: "CREATE_RECIPE" | "UPDATE_RECIPE";
   recipe: Recipe;
@@ -251,7 +258,80 @@ export type InventoryProposal = {
   missingInfo: string[];
   warnings: string[];
 };
-export type Proposal = RecipeProposal | InventoryProposal;
+
+export type RecipeSuggestionProposal = {
+  kind: "SUGGEST_RECIPES";
+  suggestions: Array<{
+    recipeId: string;
+    recipeName: string;
+    styleCode: string;
+    styleName: string;
+    completenessScore: number;
+    estimatedCost: number;
+    savings: number;
+    missingItems: Array<{ kind: string; name: string; amount: number; unit: string; cost: number }>;
+    canMake: boolean;
+  }>;
+  inventorySummary: { totalItems: number; availableFermentables: number; availableHops: number; availableYeasts: number };
+};
+
+export type BatchDiagnosticsProposal = {
+  kind: "RUN_BATCH_DIAGNOSTICS";
+  batchId: string;
+  diagnostics: Array<{
+    severity: "info" | "warning" | "critical";
+    category: "temperature" | "gravity" | "activity" | "stage";
+    description: string;
+    suggestedAction: string;
+    confidence: number;
+    affectedMeasurements: string[];
+  }>;
+  summary: {
+    overallHealth: "healthy" | "attention" | "critical";
+    currentStage: string;
+    daysInStage: number;
+    expectedStageEnd: string | null;
+    attenuationProgress: number;
+    fermentationVelocity: number | null;
+  };
+};
+
+export type CostOptimizationProposal = {
+  kind: "OPTIMIZE_RECIPE_COST";
+  recipeId: string;
+  originalCost: number;
+  optimizedCost: number;
+  savings: number;
+  substitutions: Array<{
+    original: { kind: string; name: string; amount: number; unit: string; cost: number };
+    substitute: { name: string; amount: number; unit: string; cost: number; savings: number };
+    score: number;
+    reasoning: string;
+  }>;
+  statsComparison: {
+    og: { before: number; after: number };
+    fg: { before: number; after: number };
+    abv: { before: number; after: number };
+    ibu: { before: number; after: number };
+    srm: { before: number; after: number };
+    cost: { before: number; after: number };
+  };
+};
+
+export type ProposalKind = 
+  | "CREATE_RECIPE" 
+  | "UPDATE_RECIPE" 
+  | "ADD_INVENTORY"
+  | "SUGGEST_RECIPES"
+  | "RUN_BATCH_DIAGNOSTICS"
+  | "OPTIMIZE_RECIPE_COST";
+
+export type Proposal = 
+  | RecipeProposal 
+  | InventoryProposal 
+  | RecipeSuggestionProposal 
+  | BatchDiagnosticsProposal 
+  | CostOptimizationProposal;
 
 const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 const numOr = (v: unknown, d: number) => (isNum(v) ? v : typeof v === "string" && v.trim() !== "" && Number.isFinite(Number(v.replace(",", "."))) ? Number(v.replace(",", ".")) : d);
@@ -467,6 +547,140 @@ export function proposeInventoryAdd(payload: Record<string, unknown>, inventory:
   return { ok: true, proposal: { kind: "ADD_INVENTORY", item, before: existing, after, affectedIngredients: [name], missingInfo: [], warnings } };
 }
 
+export function proposeRecipeSuggestion(payload: Record<string, unknown>, opts: { inventory: InventoryItem[]; settings?: AppSettings } = { inventory: [] }): { ok: true; proposal: RecipeSuggestionProposal } | { ok: false; error: string } {
+  // TODO: Implement suggestRecipesFromInventory in recipe-calc.ts
+  return { ok: false, error: "Função de sugestão de receitas ainda não implementada. Adicione suggestRecipesFromInventory em recipe-calc.ts." };
+}
+
+export function proposeBatchDiagnostics(payload: Record<string, unknown>, opts: { batch: Batch; measurements: Measurement[]; alertConfig?: AlertConfig }): { ok: true; proposal: BatchDiagnosticsProposal } | { ok: false; error: string } {
+  const batch = opts.batch;
+  const measurements = opts.measurements;
+  const alertConfig = opts.alertConfig;
+
+  if (!batch || !measurements) {
+    return { ok: false, error: "Lote e medições são obrigatórios." };
+  }
+
+  // Run diagnostics
+  const diagnostics = runFullDiagnostics({ measurements, recipe: batch.recipe, config: alertConfig });
+
+  // Format diagnostics
+  const formattedDiagnostics = diagnostics.profile.diagnostics.map(d => ({
+    severity: d.severity,
+    category: d.category,
+    description: d.description,
+    suggestedAction: d.suggestedAction,
+    confidence: Math.round(d.confidence * 100),
+    affectedMeasurements: d.affectedMeasurementIds,
+  }));
+
+  // Format summary
+  const summary = {
+    overallHealth: diagnostics.profile.overallHealth,
+    currentStage: diagnostics.profile.currentStage.stage,
+    daysInStage: diagnostics.profile.currentStage.expectedEndDay - diagnostics.profile.currentStage.startDay,
+    expectedStageEnd: diagnostics.profile.currentStage.expectedEndDay,
+    attenuationProgress: Math.round((diagnostics.profile.gravity.currentAttenuationPct ?? 0) * 100) / 100,
+    fermentationVelocity: diagnostics.profile.gravity.gravityVelocity,
+  };
+
+  return {
+    ok: true,
+    proposal: {
+      kind: "RUN_BATCH_DIAGNOSTICS",
+      batchId: batch.id,
+      diagnostics: formattedDiagnostics,
+      summary,
+    },
+  };
+}
+
+export function proposeCostOptimization(payload: Record<string, unknown>, opts: { recipe: Recipe; inventory?: InventoryItem[] }): { ok: true; proposal: CostOptimizationProposal } | { ok: false; error: string } {
+  const recipe = opts.recipe;
+  const inventory = opts.inventory ?? [];
+
+  if (!recipe) {
+    return { ok: false, error: "Receita é obrigatória." };
+  }
+
+  // Extract options
+  const maxCostIncrease = numOr(payload.maxCostIncrease, 0);
+  const maxSubstitutions = numOr(payload.maxSubstitutions, 3);
+  const preserveStyle = payload.preserveStyle !== false;
+
+  // Run optimization
+  const result = optimizeRecipeCost(recipe, inventory, {
+    maxCostIncrease,
+    maxSubstitutions,
+    preserveStyle,
+  });
+
+  // Format substitutions
+  const formattedSubs = result.substitutions.map(s => {
+    const originalIngredient = s.category === "fermentable" 
+      ? recipe.fermentables.find(f => f.id === s.originalId)
+      : s.category === "hop" 
+        ? recipe.hops.find(h => h.id === s.originalId)
+        : s.category === "yeast" 
+          ? recipe.yeasts.find(y => y.id === s.originalId)
+          : recipe.miscs.find(m => m.id === s.originalId);
+    
+    const originalAmount = originalIngredient 
+      ? (s.category === "fermentable" ? (originalIngredient as RecipeFermentable).kg : 
+         s.category === "hop" ? (originalIngredient as RecipeHop).grams :
+         s.category === "yeast" ? (originalIngredient as RecipeYeast).packs :
+         (originalIngredient as RecipeMisc).amount)
+      : 0;
+    
+    const originalPrice = originalIngredient ? (originalIngredient as RecipeFermentable | RecipeHop | RecipeYeast | RecipeMisc).price : 0;
+    const originalUnit = s.category === "fermentable" ? "kg" : s.category === "hop" ? "g" : s.category === "yeast" ? "pacote" : "un";
+
+    return {
+      original: {
+        kind: s.category,
+        name: s.originalName,
+        amount: originalAmount,
+        unit: originalUnit,
+        cost: Math.round(originalPrice * 100) / 100,
+      },
+      substitute: {
+        name: s.candidate.catalogItem.name,
+        amount: originalAmount,
+        unit: originalUnit,
+        cost: Math.round(s.candidate.catalogItem.price * 100) / 100,
+        savings: Math.round((originalPrice - s.candidate.catalogItem.price) * 100) / 100,
+      },
+      score: Math.round(s.candidate.score * 100) / 100,
+      reasoning: s.candidate.reasoning.join("; "),
+    };
+  });
+
+  // Stats comparison
+  const statsBefore = recipeStats(recipe);
+  const recipeAfter = { ...recipe, fermentables: result.optimizedRecipe.fermentables, hops: result.optimizedRecipe.hops, yeasts: result.optimizedRecipe.yeasts, miscs: result.optimizedRecipe.miscs };
+  const statsAfter = recipeStats(recipeAfter);
+
+  return {
+    ok: true,
+    proposal: {
+      kind: "OPTIMIZE_RECIPE_COST",
+      recipeId: recipe.id,
+      originalCost: Math.round(result.originalCost * 100) / 100,
+      optimizedCost: Math.round(result.optimizedCost * 100) / 100,
+      savings: Math.round(result.savings * 100) / 100,
+      substitutions: formattedSubs,
+      statsComparison: {
+        og: { before: statsBefore.og, after: statsAfter.og },
+        fg: { before: statsBefore.fg, after: statsAfter.fg },
+        abv: { before: statsBefore.abv, after: statsAfter.abv },
+        ibu: { before: statsBefore.ibu, after: statsAfter.ibu },
+        srm: { before: statsBefore.srm, after: statsAfter.srm },
+        cost: { before: statsBefore.cost.total, after: statsAfter.cost.total },
+      },
+    },
+  };
+}
+
 export function applyProposal(proposal: Proposal, state: { recipes: Recipe[]; inventory: InventoryItem[] }): { ok: true; recipes: Recipe[]; inventory: InventoryItem[]; message: string } | { ok: false; error: string } {
   try {
     if (proposal.kind === "CREATE_RECIPE") {
@@ -483,6 +697,15 @@ export function applyProposal(proposal: Proposal, state: { recipes: Recipe[]; in
       const existing = state.inventory.find(i => i.kind === proposal.after.kind && i.name.toLowerCase() === proposal.after.name.toLowerCase());
       const nextInv = existing ? state.inventory.map(i => i.id === existing.id ? proposal.after : i) : [proposal.after, ...state.inventory];
       return { ok: true, recipes: state.recipes, inventory: nextInv, message: `Inventário atualizado: ${proposal.after.name}.` };
+    }
+    if (proposal.kind === "SUGGEST_RECIPES") {
+      return { ok: true, recipes: state.recipes, inventory: state.inventory, message: "Sugestões de receitas geradas." };
+    }
+    if (proposal.kind === "RUN_BATCH_DIAGNOSTICS") {
+      return { ok: true, recipes: state.recipes, inventory: state.inventory, message: "Diagnósticos do lote executados." };
+    }
+    if (proposal.kind === "OPTIMIZE_RECIPE_COST") {
+      return { ok: true, recipes: state.recipes, inventory: state.inventory, message: "Otimização de custo concluída." };
     }
     return { ok: false, error: "Tipo de proposta desconhecido." };
   } catch (e) {
@@ -559,6 +782,15 @@ const ANALYSIS_VERB_RE =
 
 const CALCULATOR_COMMAND_RE =
   /\b(calcule|calcular|calcula|use a calculadora|execute a calculadora|converter|converta)\b/;
+
+const RECIPE_SUGGESTION_RE =
+  /\b(sugira|sugerir|sugestao|sugestões|receitas.*inventario|receitas.*estoque|o que.*fazer.*com|posso fazer|o que posso|recomende|recomendar|receitas.*disponiveis|com.*meu.*estoque)\b/;
+
+const BATCH_DIAGNOSTICS_RE =
+  /\b(diagnostico|diagnosticos|analise.*lote|analise.*fermentacao|como.*esta.*lote|problema.*fermentacao|lote.*parado|fermentacao.*lenta|estagnou|temperatura.*lote|gravidade.*lote)\b/;
+
+const COST_OPTIMIZATION_RE =
+  /\b(otimize|otimizar|otimizacao|reduza custo|reduzir custo|economizar|mais barato|otimiz(ar|e) o custo|custo.*otimiz|custo.*reduz)\b/;
 
 function getActiveTaskWindow(previousMessages: CopilotChatMessage[]): CopilotChatMessage[] {
   let startIndex = 0;
@@ -740,7 +972,49 @@ export function classifyCopilotIntent(
     };
   }
 
-  // 7. Follow-up / continuation of active multi-turn task (not a standalone conceptual question)
+  // 7. Recipe suggestion from inventory ("sugira receitas", "o que posso fazer com meu estoque")
+  if (RECIPE_SUGGESTION_RE.test(text)) {
+    return {
+      kind: "recipe_suggestion",
+      needsRecipes: false,
+      needsInventory: true,
+      needsBjcp: false,
+      needsCalculators: false,
+      needsSettings: true,
+      allowMutation: false,
+      isolatedHistory: false,
+    };
+  }
+
+  // 8. Batch diagnostics ("diagnostico do lote", "analise a fermentacao")
+  if (BATCH_DIAGNOSTICS_RE.test(text)) {
+    return {
+      kind: "batch_diagnostics",
+      needsRecipes: true,
+      needsInventory: false,
+      needsBjcp: false,
+      needsCalculators: false,
+      needsSettings: true,
+      allowMutation: false,
+      isolatedHistory: false,
+    };
+  }
+
+  // 9. Cost optimization ("otimize o custo", "reduza custo da receita")
+  if (COST_OPTIMIZATION_RE.test(text)) {
+    return {
+      kind: "cost_optimization",
+      needsRecipes: true,
+      needsInventory: true,
+      needsBjcp: false,
+      needsCalculators: false,
+      needsSettings: true,
+      allowMutation: false,
+      isolatedHistory: false,
+    };
+  }
+
+  // 10. Follow-up / continuation of active multi-turn task (not a standalone conceptual question)
   if (isContinuationCue(text, previousMessages)) {
     const activeWindow = getActiveTaskWindow(previousMessages);
     const activeUserHistory = activeWindow
@@ -771,7 +1045,7 @@ export function classifyCopilotIntent(
     };
   }
 
-  // 8. General technical/brewing question ("O que é OG?", "Como fazer uma IPA?", etc.)
+  // 11. General technical/brewing question ("O que é OG?", "Como fazer uma IPA?", etc.)
   if (
     isConceptual ||
     hasNegatedMutation ||

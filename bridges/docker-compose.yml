@@ -1,0 +1,62 @@
+version: '3.8'
+
+services:
+  mqtt:
+    image: eclipse-mosquitto:2
+    container_name: brewcraft-mqtt
+    ports:
+      - "1883:1883"
+      - "9001:9001"  # WebSocket
+    volumes:
+      - ./mosquitto.conf:/mosquitto/config/mosquitto.conf
+      - mqtt_data:/mosquitto/data
+      - mqtt_logs:/mosquitto/log
+    restart: unless-stopped
+
+  tilt-bridge:
+    build: ./tilt-bridge
+    container_name: brewcraft-tilt-bridge
+    ports:
+      - "3090:3090"
+    environment:
+      - MQTT_BROKER_URL=mqtt://mqtt:1883
+      - HA_DISCOVERY_ENABLED=true
+      - TILT_BRIDGE_PORT=3090
+    depends_on:
+      - mqtt
+    restart: unless-stopped
+    network_mode: host  # Required for BLE on Linux
+
+  ispindel-bridge:
+    build: ./ispindel-bridge
+    container_name: brewcraft-ispindel-bridge
+    ports:
+      - "3091:3091"
+      - "9501:9501/udp"
+    environment:
+      - MQTT_BROKER_URL=mqtt://mqtt:1883
+      - HA_DISCOVERY_ENABLED=true
+      - ISPINDEL_HTTP_PORT=3091
+      - ISPINDEL_UDP_PORT=9501
+    depends_on:
+      - mqtt
+    restart: unless-stopped
+
+  rapt-bridge:
+    build: ./rapt-bridge
+    container_name: brewcraft-rapt-bridge
+    ports:
+      - "3093:3093"
+    environment:
+      - MQTT_BROKER_URL=mqtt://mqtt:1883
+      - HA_DISCOVERY_ENABLED=true
+      - RAPT_BRIDGE_PORT=3093
+      - RAPT_CLIENT_ID=${RAPT_CLIENT_ID}
+      - RAPT_CLIENT_SECRET=${RAPT_CLIENT_SECRET}
+    depends_on:
+      - mqtt
+    restart: unless-stopped
+
+volumes:
+  mqtt_data:
+  mqtt_logs:

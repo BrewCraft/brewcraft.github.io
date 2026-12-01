@@ -1,4 +1,5 @@
 import { TiltAdvertisement, advertisementToPayload } from "./ble-scanner.js";
+import type { IncomingDeviceReading } from "@brewcraft/bridge-shared";
 
 export interface TiltPayload {
   Color?: string;
@@ -15,20 +16,6 @@ export interface TiltPayload {
   Timepoint?: string | number;
   timestamp?: string;
   Comment?: string;
-}
-
-export interface IncomingDeviceReading {
-  deviceId?: string;
-  deviceKind: "tilt" | "ispindel" | "rapt";
-  identifier: string;
-  timestamp: string;
-  gravity?: number;
-  temperatureC?: number;
-  angle?: number;
-  batteryV?: number;
-  rssi?: number;
-  note?: string;
-  source: "automatic" | "manual";
 }
 
 function toFiniteNumber(value: unknown): number | undefined {
@@ -93,5 +80,7 @@ export function normalizeTiltPayload(payload: TiltPayload): IncomingDeviceReadin
     rssi: toFiniteNumber(payload.RSSI ?? payload.rssi),
     note: typeof payload.Comment === "string" && payload.Comment.trim() ? payload.Comment.trim() : undefined,
     source: "automatic",
+    firmwareVersion: undefined,
+    hardwareVersion: undefined,
   };
 }

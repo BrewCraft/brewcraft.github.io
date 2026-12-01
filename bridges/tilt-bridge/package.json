@@ -12,6 +12,9 @@
     "ws": "^8.18.0",
     "@abandonware/noble": "^1.9.2-21",
     "zod": "^3.23.8",
+    "adm-zip": "^0.5.16",
+    "multer": "^1.4.5-lts.1",
+    "mqtt": "^5.3.5",
     "@brewcraft/bridge-shared": "file:../shared"
   },
   "devDependencies": {
@@ -19,6 +22,8 @@
     "tsx": "^4.16.2",
     "@types/node": "^22.0.0",
     "@types/express": "^4.17.21",
-    "@types/ws": "^8.5.12"
+    "@types/ws": "^8.5.12",
+    "@types/adm-zip": "^0.5.5",
+    "@types/multer": "^1.4.12"
   }
 }

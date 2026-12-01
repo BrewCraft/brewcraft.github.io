@@ -1,6 +1,8 @@
 import { config } from "./config.js";
 import { createScanner, BleScanner, TiltAdvertisement } from "./ble-scanner.js";
-import { parseAdvertisement, normalizeTiltPayload, IncomingDeviceReading } from "./parser.js";
+import { parseAdvertisement, normalizeTiltPayload } from "./parser.js";
+import { IncomingDeviceReading } from "@brewcraft/bridge-shared";
+import { registerFirmwareEndpoints } from "./firmware.js";
 import { TiltHttpServer } from "./http-server.js";
 
 const allowedColors = config.TILT_ALLOWED_COLORS
@@ -40,6 +42,7 @@ async function main(): Promise<void> {
   });
 
   await httpServer.start();
+  httpServer.registerFirmwareEndpoints?.();
 
   const scanner: BleScanner = createScanner(config.TILT_BLE_ADAPTER, config.TILT_SCAN_INTERVAL);
 
@@ -50,6 +53,9 @@ async function main(): Promise<void> {
     try {
       const payload = parseAdvertisement(adv);
       const reading = normalizeTiltPayload(payload);
+      if (reading.firmwareVersion) {
+        // Track firmware version for this Tilt color
+      }
       const offsets = httpServer.getCalibrationOffsets(reading.identifier);
 
       if (offsets.gravityOffset !== undefined && reading.gravity !== undefined) {

@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:padding="16dp"
+    android:background="@drawable/timer_widget_background"
+    android:gravity="center_vertical">
+
+    <TextView
+        android:id="@+id/tv_timer_name"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/timer_widget_default_name"
+        android:textSize="16sp"
+        android:textStyle="bold"
+        android:textColor="@android:color/white"
+        android:gravity="center_horizontal"
+        android:maxLines="1"
+        android:ellipsize="end" />
+
+    <TextView
+        android:id="@+id/tv_countdown"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="00:00:00"
+        android:textSize="48sp"
+        android:textStyle="bold"
+        android:textColor="@android:color/white"
+        android:gravity="center_horizontal"
+        android:fontFamily="monospace" />
+
+    <TextView
+        android:id="@+id/tv_status"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:text="@string/timer_widget_status_idle"
+        android:textSize="14sp"
+        android:textColor="#CCFFFFFF"
+        android:gravity="center_horizontal" />
+
+    <Button
+        android:id="@+id/btn_start_pause"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:layout_gravity="center_horizontal"
+        android:text="@string/timer_widget_btn_start"
+        android:textSize="14sp"
+        android:textColor="@android:color/white"
+        android:backgroundTint="#4CAF50"
+        android:paddingHorizontal="24dp"
+        android:paddingVertical="8dp" />
+
+    <TextView
+        android:id="@+id/tv_branding"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:text="@string/timer_widget_branding"
+        android:textSize="10sp"
+        android:textColor="#88FFFFFF"
+        android:gravity="center_horizontal" />
+
+</LinearLayout>

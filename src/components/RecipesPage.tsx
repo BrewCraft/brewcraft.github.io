@@ -6,16 +6,19 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import {
   Copy, Eye, Plus, Search, Star, Trash2, List, LayoutGrid,
-  Grid3X3, Download, FileUp, Upload, X, Filter,
+  Grid3X3, Download, FileUp, Upload, X, Filter, GitCompare, History,
 } from "lucide-react";
 import { toast } from "sonner";
-import { cloneRecipeForUser, recipeStats, srmToHex, defaultEquipment, type Recipe } from "@/lib/recipe-calc";
+import { cloneRecipeForUser, recipeStats, srmToHex, defaultEquipment, type Recipe, createRecipeSnapshot } from "@/lib/recipe-calc";
 import { parseBeerXmlAll, recipeToBeerXml } from "@/lib/beerxml";
 import { parseBeerJsonAll } from "@/lib/beerjson";
+import { recipeToBeerSmithXml } from "@/lib/beersmith";
+import { recipeToBrewfatherJson } from "@/lib/brewfather";
 import { exportRecipePdf } from "@/lib/pdf-export";
 import { libraryRecipes, libraryCategories, type LibraryCategory, type LibraryRecipe } from "@/lib/recipe-library";
 import { allStyles, fmt, money, uid, useRecipes } from "@/lib/store";
 import CanecaLimpa from "@/components/CanecaLimpa";
+import RecipeComparison from "@/components/RecipeComparison";
 
 // ── Preview Modal para receitas da biblioteca ─────────────────────────────────
 function LibraryPreviewModal({
@@ -148,6 +151,96 @@ function LibraryPreviewModal({
   );
 }
 
+// ── Version Comparison Modal ──────────────────────────────────────────────────
+function VersionComparisonModal({
+  recipe,
+  onClose,
+}: {
+  recipe: Recipe;
+  onClose: () => void;
+}) {
+  const [selectedVersion, setSelectedVersion] = useState<string>("");
+  const [isOpen, setIsOpen] = useState(false);
+
+  const versions = recipe.versionHistory || [];
+  const currentSnapshot = createRecipeSnapshot(recipe);
+
+  const handleCompare = () => {
+    if (!selectedVersion) return;
+    const versionEntry = versions.find((v) => v.version === selectedVersion);
+    if (!versionEntry) return;
+    setIsOpen(true);
+  };
+
+  if (versions.length === 0) {
+    return (
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={onClose}>
+        <Card className="w-full max-w-md shadow-2xl" onClick={(e) => e.stopPropagation()}>
+          <CardHeader>
+            <CardTitle>Comparar Versões</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <p className="text-muted-foreground">Esta receita não possui histórico de versões.</p>
+            <Button className="w-full" onClick={onClose}>Fechar</Button>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={onClose}>
+        <Card className="w-full max-w-md shadow-2xl" onClick={(e) => e.stopPropagation()}>
+          <CardHeader>
+            <div className="flex items-center justify-between">
+              <CardTitle>Comparar Versões</CardTitle>
+              <Button variant="ghost" size="icon" onClick={onClose}>
+                <X className="h-4 w-4" />
+              </Button>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <p className="text-sm text-muted-foreground">
+              Selecione uma versão histórica para comparar com a versão atual ({recipe.version || "1.0"}).
+            </p>
+            <select
+              className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+              value={selectedVersion}
+              onChange={(e) => setSelectedVersion(e.target.value)}
+            >
+              <option value="">Selecione uma versão...</option>
+              {versions
+                .slice()
+                .reverse()
+                .map((v) => (
+                  <option key={v.version} value={v.version}>
+                    v{v.version} — {new Date(v.createdAt).toLocaleDateString("pt-BR")} — {v.note || "Sem nota"}
+                  </option>
+                ))}
+            </select>
+            <div className="flex gap-2">
+              <Button variant="outline" onClick={onClose}>Cancelar</Button>
+              <Button className="flex-1" onClick={handleCompare} disabled={!selectedVersion}>
+                <GitCompare className="h-4 w-4 mr-2" />Comparar
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      {isOpen && selectedVersion && (
+        <RecipeComparison
+          base={versions.find((v) => v.version === selectedVersion)!.snapshot}
+          compare={currentSnapshot}
+          onClose={() => setIsOpen(false)}
+          isOpen={isOpen}
+        />
+      )}
+    </>
+  );
+}
+
 // ── Componente principal ──────────────────────────────────────────────────────
 export default function RecipesPage() {
   const navigate = useNavigate();
@@ -158,8 +251,9 @@ export default function RecipesPage() {
   const [categoryFilter, setCategoryFilter] = useState<LibraryCategory | "">("");
   const [styleFilter, setStyleFilter] = useState("");
   const [previewRecipe, setPreviewRecipe] = useState<LibraryRecipe | null>(null);
+  const [versionCompareRecipe, setVersionCompareRecipe] = useState<Recipe | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-    const jsonRef = useRef<HTMLInputElement>(null);
+  const jsonRef = useRef<HTMLInputElement>(null);
 
   const styles = allStyles();
 
@@ -252,10 +346,35 @@ export default function RecipesPage() {
     toast.success(`Exportado BeerXML de "${r.name}"`);
   };
 
+  // Exportar BeerSmith (.bsmx)
+  const exportRecipeBeerSmith = (r: Recipe) => {
+    const xml = recipeToBeerSmithXml(r);
+    const blob = new Blob([xml], { type: "application/xml" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${r.name}.bsmx`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast.success(`Exportado BeerSmith de "${r.name}"`);
+  };
+
+  // Exportar Brewfather (JSON)
+  const exportRecipeBrewfather = (r: Recipe) => {
+    const json = recipeToBrewfatherJson(r);
+    const blob = new Blob([json], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${r.name}.brewfather.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast.success(`Exportado Brewfather de "${r.name}"`);
+  };
+
   // Copiar da biblioteca para Minhas Receitas
   const copyLibraryRecipe = (r: LibraryRecipe) => {
     const copied = cloneRecipeForUser(r, uid);
-    // Remover propriedades exclusivas de LibraryRecipe que não existem em Recipe
     const { category: _cat, difficulty: _diff, description: _desc, ...baseRecipe } = copied as LibraryRecipe;
     save([...recipes, { ...baseRecipe }]);
     toast.success(`Receita "${r.name}" copiada para Minhas Receitas`);
@@ -297,12 +416,20 @@ export default function RecipesPage() {
 
   return (
     <div className="space-y-6">
-      {/* Preview modal */}
+      {/* Preview modal biblioteca */}
       {previewRecipe && (
         <LibraryPreviewModal
           recipe={previewRecipe}
           onClose={() => setPreviewRecipe(null)}
           onCopy={() => copyLibraryRecipe(previewRecipe)}
+        />
+      )}
+
+      {/* Version comparison modal */}
+      {versionCompareRecipe && (
+        <VersionComparisonModal
+          recipe={versionCompareRecipe}
+          onClose={() => setVersionCompareRecipe(null)}
         />
       )}
 
@@ -414,6 +541,7 @@ export default function RecipesPage() {
           const style = styles.find(x => x.code === r.styleCode);
           const isLibrary = tab === "library";
           const libR = r as LibraryRecipe;
+          const hasVersionHistory = (r.versionHistory?.length ?? 0) > 0;
 
           const actions = (
             <div className="flex shrink-0" onClick={e => e.stopPropagation()}>
@@ -440,9 +568,43 @@ export default function RecipesPage() {
                   <Eye className="h-4 w-4" />
                 </Button>
               )}
+              {/* Comparar Versões */}
+              {!isLibrary && hasVersionHistory && (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Comparar versões"
+                  title="Comparar versões"
+                  onClick={() => setVersionCompareRecipe(r)}
+                >
+                  <GitCompare className="h-4 w-4" />
+                </Button>
+              )}
+              {/* Histórico */}
+              {!isLibrary && hasVersionHistory && (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Ver histórico"
+                  title="Ver histórico"
+                  onClick={() => setVersionCompareRecipe(r)}
+                >
+                  <History className="h-4 w-4" />
+                </Button>
+              )}
               {/* Exportar BeerXML */}
               <Button variant="ghost" size="icon" aria-label="Exportar BeerXML" title="Exportar BeerXML" onClick={() => exportRecipe(r)}>
                 <Download className="h-4 w-4" />
+              </Button>
+              {/* Exportar BeerSmith (.bsmx) */}
+              <Button variant="ghost" size="icon" aria-label="Exportar BeerSmith" title="Exportar BeerSmith (.bsmx)" onClick={() => exportRecipeBeerSmith(r)}>
+                <Download className="h-4 w-4 mr-1" />
+                <span className="text-xs">BS</span>
+              </Button>
+              {/* Exportar Brewfather (JSON) */}
+              <Button variant="ghost" size="icon" aria-label="Exportar Brewfather" title="Exportar Brewfather (JSON)" onClick={() => exportRecipeBrewfather(r)}>
+                <Download className="h-4 w-4 mr-1" />
+                <span className="text-xs">BF</span>
               </Button>
               {/* Exportar PDF */}
               <Button variant="ghost" size="icon" aria-label="Exportar PDF" title="Exportar PDF" onClick={() => exportRecipePdf(r)}>

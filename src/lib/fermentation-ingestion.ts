@@ -26,7 +26,7 @@ import {
   type DeviceReading,
   type FermentationDevice,
 } from "./fermentation-monitor";
-import { sendLocalAlertNotification } from "./notifications";
+import { sendFermentationAlert } from "./notifications";
 import type { Batch, Measurement } from "./recipe-calc";
 import { read, write } from "./store";
 
@@ -274,7 +274,7 @@ export function ingestDeviceReading(
   if (acceptedEvents.length > 0) {
     saveAlertHistory([...acceptedEvents, ...readAlertHistory()]);
     acceptedEvents.forEach(ev => {
-      sendLocalAlertNotification(ev, targetBatch.name);
+      sendFermentationAlert(ev, targetBatch.name);
     });
   }
 
@@ -345,7 +345,7 @@ export function evaluateProlongedAbsenceAcrossBatches(now = new Date()): AlertEv
     const accepted = dedupeAlerts([...existingAlerts, ...triggered], [absenceEvent], cfg.minIntervalMinutes);
     if (accepted.length > 0) {
       triggered.push(...accepted);
-      accepted.forEach(ev => sendLocalAlertNotification(ev, batch.name));
+      accepted.forEach(ev => sendFermentationAlert(ev, batch.name));
     }
   }
 

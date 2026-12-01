@@ -59,6 +59,53 @@ export interface Timer {
   deletedAt?: string | null;
 }
 
+export interface FirmwareManifest {
+  version: string;
+  deviceKind: "tilt" | "ispindel" | "rapt";
+  deviceIdentifier?: string;
+  releaseDate: string;
+  changelog: string;
+  checksum: string;
+  checksumAlgorithm: "sha256";
+  size: number;
+  downloadUrl: string;
+  minHardwareVersion?: string;
+  compatibilityNotes?: string;
+}
+
+export interface OTAProgress {
+  deviceId: string;
+  deviceKind: "tilt" | "ispindel" | "rapt";
+  status: "idle" | "checking" | "available" | "downloading" | "applying" | "success" | "failed" | "rollback";
+  progress: number;
+  bytesDownloaded?: number;
+  totalBytes?: number;
+  error?: string;
+  startedAt: string;
+  completedAt?: string;
+  firmwareVersion?: string;
+}
+
+export interface FirmwareListResponse {
+  firmwares: FirmwareManifest[];
+}
+
+export interface FirmwareCheckResponse {
+  currentVersion: string;
+  latestVersion?: string;
+  updateAvailable: boolean;
+  manifest?: FirmwareManifest;
+  updateUrl?: string;
+}
+
+export interface OTAProgressResponse {
+  deviceId: string;
+  deviceKind: string;
+  status: string;
+  progress: number;
+  error?: string;
+}
+
 export interface TestWebhookRequest {
   event: WebhookEvent;
   payload?: unknown;
@@ -248,6 +295,43 @@ export const apiClient = {
 
   async resetTimer(id: string): Promise<Timer> {
     return fetchWithAuth<Timer>(`/api/timers/${id}/reset`, { method: "POST" });
+  },
+
+  async listFirmware(deviceKind?: "tilt" | "ispindel" | "rapt"): Promise<FirmwareListResponse> {
+    const params = deviceKind ? `?kind=${deviceKind}` : "";
+    return fetchWithAuth<FirmwareListResponse>(`/api/firmware/list${params}`);
+  },
+
+  async checkFirmwareUpdate(deviceKind: "tilt" | "ispindel" | "rapt", deviceId: string): Promise<FirmwareCheckResponse> {
+    return fetchWithAuth<FirmwareCheckResponse>(`/api/firmware/check/${deviceKind}/${deviceId}`);
+  },
+
+  async getFirmwareManifest(deviceKind: "tilt" | "ispindel" | "rapt", deviceId: string, version: string): Promise<FirmwareManifest> {
+    return fetchWithAuth<FirmwareManifest>(`/api/firmware/manifest/${deviceKind}/${deviceId}/${version}`);
+  },
+
+  async triggerFirmwareUpdate(deviceKind: "tilt" | "ispindel" | "rapt", deviceId: string): Promise<OTAProgressResponse> {
+    return fetchWithAuth<OTAProgressResponse>(`/api/firmware/trigger/${deviceKind}/${deviceId}`, {
+      method: "POST",
+    });
+  },
+
+  async getOTAProgress(deviceKind: "tilt" | "ispindel" | "rapt", deviceId: string): Promise<OTAProgressResponse> {
+    return fetchWithAuth<OTAProgressResponse>(`/api/firmware/progress/${deviceKind}/${deviceId}`);
+  },
+
+  async uploadFirmware(formData: FormData): Promise<{ success: boolean; version?: string; error?: string }> {
+    const token = getJwtToken();
+    const res = await fetch(`/api/firmware/upload`, {
+      method: "POST",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: formData,
+    });
+    if (!res.ok) {
+      const error = await res.json().catch(() => ({ error: "Upload failed" }));
+      throw new Error(error.error || "Upload failed");
+    }
+    return res.json();
   },
 };
 

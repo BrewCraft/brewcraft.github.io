@@ -1,8 +1,18 @@
-export type DeviceKind = "tilt" | "ispindel" | "rapt";
+export type DeviceKind = "tilt" | "ispindel" | "rapt" | "brewpi" | "brewblox" | "bridge";
 
 export type ReadingSource = "automatic" | "manual";
 
 export type BridgeStatus = "disconnected" | "connecting" | "connected" | "error";
+
+export type FirmwareUpdateStatus = 
+  | "idle" 
+  | "checking" 
+  | "available" 
+  | "downloading" 
+  | "applying" 
+  | "success" 
+  | "failed" 
+  | "rollback";
 
 export interface IncomingDeviceReading {
   deviceId?: string;
@@ -16,6 +26,8 @@ export interface IncomingDeviceReading {
   rssi?: number;
   note?: string;
   source: ReadingSource;
+  firmwareVersion?: string;
+  hardwareVersion?: string;
 }
 
 export interface FermentationDevice {
@@ -40,6 +52,15 @@ export interface FermentationDevice {
   enabled: boolean;
   createdAt?: string;
   updatedAt?: string;
+  firmwareVersion?: string;
+  hardwareVersion?: string;
+  firmwareUpdateStatus?: FirmwareUpdateStatus;
+  firmwareUpdateProgress?: number; // 0-100
+  firmwareUpdateError?: string;
+  firmwareLatestVersion?: string;
+  firmwareLatestReleaseDate?: string;
+  firmwareChangelog?: string;
+  firmwareManifestUrl?: string;
 }
 
 export interface BridgeHealth {
@@ -80,4 +101,40 @@ export interface BridgeConfig {
   heartbeatIntervalMs?: number;
   requestTimeoutMs?: number;
   maxRetries?: number;
+}
+
+export interface FirmwareManifest {
+  version: string;
+  deviceKind: DeviceKind;
+  deviceIdentifier?: string; // specific device or color
+  releaseDate: string;
+  changelog: string;
+  checksum: string; // SHA256
+  checksumAlgorithm: "sha256";
+  size: number; // bytes
+  downloadUrl: string;
+  minHardwareVersion?: string;
+  compatibilityNotes?: string;
+}
+
+export interface OTAProgress {
+  deviceId: string;
+  deviceKind: DeviceKind;
+  status: FirmwareUpdateStatus;
+  progress: number; // 0-100
+  bytesDownloaded?: number;
+  totalBytes?: number;
+  error?: string;
+  startedAt: string;
+  completedAt?: string;
+}
+
+export interface OTAConfig {
+  enabled: boolean;
+  autoCheckIntervalMs: number; // default 24h
+  downloadTimeoutMs: number; // default 60s
+  applyTimeoutMs: number; // default 120s (Tilt DFU), 300s (iSpindel HTTP)
+  allowedDeviceKinds: DeviceKind[];
+  requireManualConfirm: boolean; // default true
+  rollbackOnFailure: boolean; // default true
 }

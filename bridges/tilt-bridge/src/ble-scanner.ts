@@ -86,20 +86,68 @@ export function advertisementToPayload(adv: TiltAdvertisement) {
   };
 }
 
-interface NobleModule {
+// Use a more permissive type for Noble that matches the runtime API
+// The noble module has both EventEmitter methods and top-level functions
+export interface NobleModule {
+  startScanning(serviceUuids?: string[], allowDuplicates?: boolean, callback?: (error?: Error) => void): void;
+  stopScanning(callback?: () => void): void;
+  on(event: "stateChange", listener: (state: string) => void): this;
+  on(event: "discover", listener: (peripheral: NoblePeripheral) => void): this;
   on(event: string, listener: (...args: unknown[]) => void): this;
+  once(event: "stateChange", listener: (state: string) => void): this;
+  once(event: "discover", listener: (peripheral: NoblePeripheral) => void): this;
+  once(event: string, listener: (...args: unknown[]) => void): this;
+  removeListener(event: "stateChange", listener: (state: string) => void): this;
+  removeListener(event: "discover", listener: (peripheral: NoblePeripheral) => void): this;
   removeListener(event: string, listener: (...args: unknown[]) => void): this;
   removeAllListeners(event?: string): this;
-  startScanning(serviceUuids: string[], allowDuplicates: boolean): void;
-  stopScanning(): void;
-  state: string;
+  _state: "unknown" | "resetting" | "unsupported" | "unauthorized" | "poweredOff" | "poweredOn";
+}
+
+export interface NoblePeripheral {
+  id: string;
+  address: string;
+  rssi: number;
+  advertisement?: {
+    manufacturerData?: Buffer;
+    localName?: string;
+    serviceUuids?: string[];
+  };
+  connect(callback: (error: Error | null) => void): void;
+  disconnect(callback: () => void): void;
+  discoverServices(serviceUuids: string[], callback: (error: Error | null, services: NobleService[]) => void): void;
+  on(event: "servicesDiscover", listener: (services: NobleService[]) => void): this;
+  on(event: "disconnect", listener: () => void): this;
+  on(event: string, listener: (...args: unknown[]) => void): this;
+}
+
+export interface NobleService {
+  uuid: string;
+  characteristics: NobleCharacteristic[];
+  discoverCharacteristics(uuids: string[], callback: (error: Error | null, characteristics: NobleCharacteristic[]) => void): void;
+  on(event: "characteristicsDiscover", listener: (characteristics: NobleCharacteristic[]) => void): this;
+}
+
+export interface NobleCharacteristic {
+  uuid: string;
+  properties: string[];
+  write(data: Buffer, withoutResponse: boolean, callback: (error: Error | null) => void): void;
+  notify(enabled: boolean, callback: (error: Error | null) => void): void;
+  on(event: "data", listener: (data: Buffer, isNotification: boolean) => void): this;
+  on(event: "notify", listener: (state: boolean) => void): this;
+  on(event: string, listener: (...args: unknown[]) => void): this;
+  removeListener(event: "data", listener: (data: Buffer, isNotification: boolean) => void): this;
+  removeListener(event: string, listener: (...args: unknown[]) => void): this;
+  removeAllListeners(event?: string): this;
 }
 
 let Noble: NobleModule | null = null;
 
 import("@abandonware/noble")
   .then((mod) => {
-    Noble = mod.default ?? mod;
+    // The noble module exports functions on both default and named exports
+    // Use the module namespace which has all the functions
+    Noble = mod as unknown as NobleModule;
   })
   .catch((err) => {
     console.warn("@abandonware/noble not available:", err);
@@ -111,6 +159,8 @@ export class NobleScanner implements BleScanner {
   private scanning = false;
   private scanInterval?: NodeJS.Timeout;
   private readonly scanIntervalMs: number;
+  private onDiscoverBound: ((peripheral: NoblePeripheral) => void) | null = null;
+  private onStateChangeBound: ((state: string) => void) | null = null;
 
   constructor(scanIntervalMs = 5000) {
     this.scanIntervalMs = scanIntervalMs;
@@ -124,22 +174,20 @@ export class NobleScanner implements BleScanner {
     }
 
     return new Promise<void>((resolve, reject) => {
-      const onStateChange = (state: string) => {
+      this.onStateChangeBound = (state: string) => {
         if (state === "poweredOn") {
-          Noble!.removeListener("stateChange", onStateChange);
+          Noble?.removeListener("stateChange", this.onStateChangeBound!);
+          this.onStateChangeBound = null;
           this.startScanning();
           resolve();
         } else if (state === "poweredOff" || state === "unauthorized" || state === "unsupported") {
-          Noble!.removeListener("stateChange", onStateChange);
+          Noble?.removeListener("stateChange", this.onStateChangeBound!);
+          this.onStateChangeBound = null;
           reject(new Error(`Bluetooth adapter ${state}`));
         }
       };
 
-      Noble!.on("stateChange", onStateChange);
-
-      if (Noble!.state === "poweredOn") {
-        onStateChange("poweredOn");
-      }
+      Noble!.on("stateChange", this.onStateChangeBound);
     });
   }
 
@@ -149,26 +197,26 @@ export class NobleScanner implements BleScanner {
     this.scanning = true;
     Noble.startScanning([], true);
 
-    Noble.on("discover", this.onDiscover.bind(this));
+    this.onDiscoverBound = this.onDiscover.bind(this);
+    Noble.on("discover", this.onDiscoverBound);
 
     this.scanInterval = setInterval(() => {
       if (Noble && this.scanning) {
         Noble.stopScanning();
         setTimeout(() => {
           if (this.scanning) {
-            Noble.startScanning([], true);
+            Noble?.startScanning([], true);
           }
         }, 100);
       }
     }, this.scanIntervalMs);
   }
 
-  private onDiscover(peripheral: unknown): void {
-    const advData = peripheral as { advertisement?: { manufacturerData?: Buffer }; rssi?: number };
-    const manufacturerData = advData.advertisement?.manufacturerData;
+  private onDiscover(peripheral: NoblePeripheral): void {
+    const manufacturerData = peripheral.advertisement?.manufacturerData;
     if (!manufacturerData) return;
 
-    const adv = parseIBeaconData(manufacturerData, advData.rssi ?? 0);
+    const adv = parseIBeaconData(manufacturerData, peripheral.rssi ?? 0);
     if (adv && this.callback) {
       this.callback(adv);
     }
@@ -182,6 +230,10 @@ export class NobleScanner implements BleScanner {
     }
     if (Noble) {
       Noble.stopScanning();
+      if (this.onDiscoverBound) {
+        Noble.removeListener("discover", this.onDiscoverBound);
+        this.onDiscoverBound = null;
+      }
       Noble.removeAllListeners("discover");
     }
   }
