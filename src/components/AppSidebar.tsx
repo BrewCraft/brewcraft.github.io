@@ -34,6 +34,9 @@ import {
 } from "@/components/ui/sidebar";
 import { useSidebar } from "@/components/ui/sidebar-context";
 
+// Build timestamp injected at build time via Vite define
+declare const __BUILD_TIMESTAMP__: string;
+
 type OfflineReleaseInfo = {
   version: string;
   publishedAt?: string;
@@ -48,6 +51,11 @@ function formatOfflineDate(value: string | undefined, locale: string) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return null;
   return new Intl.DateTimeFormat(locale, { dateStyle: "medium" }).format(date);
+}
+
+// Detect if running in standalone mode (file:// protocol)
+function isStandaloneMode(): boolean {
+  return typeof window !== "undefined" && window.location.protocol === "file:";
 }
 
 export function AppSidebar() {
@@ -67,6 +75,21 @@ export function AppSidebar() {
     const loadOfflineRelease = async () => {
       setOfflineLoading(true);
       setOfflineError(false);
+
+      // In standalone mode (file://), use local build timestamp
+      if (isStandaloneMode()) {
+        const buildTimestamp = __BUILD_TIMESTAMP__ || new Date().toISOString();
+        const version = import.meta.env.VITE_APP_VERSION || "local-build";
+        if (!cancelled) {
+          setOfflineRelease({
+            version,
+            publishedAt: buildTimestamp,
+            downloadUrl: "",
+          });
+        }
+        setOfflineLoading(false);
+        return;
+      }
 
       try {
         const endpoint = `https://api.github.com/repos/${OFFLINE_RELEASE_REPO}/releases/tags/${OFFLINE_RELEASE_TAG}?_=${Date.now()}`;

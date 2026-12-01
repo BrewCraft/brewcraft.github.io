@@ -51,117 +51,123 @@ function standaloneAssetsPlugin(): PluginOption {
   };
 }
 
-export default defineConfig(({ mode }) => ({
-  base: "./",
-  server: {
-    host: "::",
-    port: 8080,
-  },
-  build: mode === "standalone" ? { copyPublicDir: false } : undefined,
-  plugins: [
-    react(),
-    mode === "development" && componentTagger(),
-    mode !== "standalone" && VitePWA({
-      registerType: "autoUpdate",
-      includeAssets: ["favicon.svg", "logo-transparent.png"],
-      manifest: {
-        name: "BrewCraft",
-        short_name: "BrewCraft",
-        description: "Sua cervejaria digital completa - receitas, lotes, fermentação, calculadoras e sincronização",
-        theme_color: "#1e3a5f",
-        background_color: "#eef3fb",
-        display: "standalone",
-        orientation: "portrait-primary",
-        scope: "/",
-        start_url: "/",
-        icons: [
-          {
-            src: "/icons/icon-72x72.png",
-            sizes: "72x72",
-            type: "image/png",
-            purpose: "maskable any"
-          },
-          {
-            src: "/icons/icon-96x96.png",
-            sizes: "96x96",
-            type: "image/png",
-            purpose: "maskable any"
-          },
-          {
-            src: "/icons/icon-128x128.png",
-            sizes: "128x128",
-            type: "image/png",
-            purpose: "maskable any"
-          },
-          {
-            src: "/icons/icon-144x144.png",
-            sizes: "144x144",
-            type: "image/png",
-            purpose: "maskable any"
-          },
-          {
-            src: "/icons/icon-152x152.png",
-            sizes: "152x152",
-            type: "image/png",
-            purpose: "maskable any"
-          },
-          {
-            src: "/icons/icon-192x192.png",
-            sizes: "192x192",
-            type: "image/png",
-            purpose: "maskable any"
-          },
-          {
-            src: "/icons/icon-384x384.png",
-            sizes: "384x384",
-            type: "image/png",
-            purpose: "maskable any"
-          },
-          {
-            src: "/icons/icon-512x512.png",
-            sizes: "512x512",
-            type: "image/png",
-            purpose: "maskable any"
-          }
-        ],
-        categories: ["food", "lifestyle", "productivity"],
-        shortcuts: [
-          {
-            name: "Nova Receita",
-            short_name: "Nova Receita",
-            description: "Criar nova receita",
-            url: "/recipes/new",
-            icons: [{ src: "/icons/shortcut-recipe.png", sizes: "192x192" }]
-          },
-          {
-            name: "Novo Lote",
-            short_name: "Novo Lote",
-            description: "Iniciar nova brassagem",
-            url: "/batches",
-            icons: [{ src: "/icons/shortcut-batch.png", sizes: "192x192" }]
-          },
-          {
-            name: "Temporizadores",
-            short_name: "Timers",
-            description: "Gerenciar temporizadores",
-            url: "/timers",
-            icons: [{ src: "/icons/shortcut-timer.png", sizes: "192x192" }]
-          }
-        ]
-      },
-      strategies: "injectManifest",
-      srcDir: "src",
-      filename: "sw.ts",
-      injectManifest: {
-        maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
-      },
-    }),
-    mode === "standalone" && standaloneAssetsPlugin(),
-    mode === "standalone" && viteSingleFile(),
-  ].filter(Boolean),
-  resolve: {
-    alias: {
-      "@": path.resolve(__dirname, "./src"),
+export default defineConfig(({ mode }) => {
+  const buildTimestamp = new Date().toISOString();
+  return {
+    define: {
+      __BUILD_TIMESTAMP__: JSON.stringify(buildTimestamp),
     },
-  },
-}));
+    base: "./",
+    server: {
+      host: "::",
+      port: 8080,
+    },
+    build: mode === "standalone" ? { copyPublicDir: false } : undefined,
+    plugins: [
+      react(),
+      mode === "development" && componentTagger(),
+      mode !== "standalone" && VitePWA({
+        registerType: "autoUpdate",
+        includeAssets: ["favicon.svg", "logo-transparent.png"],
+        manifest: {
+          name: "BrewCraft",
+          short_name: "BrewCraft",
+          description: "Sua cervejaria digital completa - receitas, lotes, fermentação, calculadoras e sincronização",
+          theme_color: "#1e3a5f",
+          background_color: "#eef3fb",
+          display: "standalone",
+          orientation: "portrait-primary",
+          scope: "/",
+          start_url: "/",
+          icons: [
+            {
+              src: "/icons/icon-72x72.png",
+              sizes: "72x72",
+              type: "image/png",
+              purpose: "maskable any"
+            },
+            {
+              src: "/icons/icon-96x96.png",
+              sizes: "96x96",
+              type: "image/png",
+              purpose: "maskable any"
+            },
+            {
+              src: "/icons/icon-128x128.png",
+              sizes: "128x128",
+              type: "image/png",
+              purpose: "maskable any"
+            },
+            {
+              src: "/icons/icon-144x144.png",
+              sizes: "144x144",
+              type: "image/png",
+              purpose: "maskable any"
+            },
+            {
+              src: "/icons/icon-152x152.png",
+              sizes: "152x152",
+              type: "image/png",
+              purpose: "maskable any"
+            },
+            {
+              src: "/icons/icon-192x192.png",
+              sizes: "192x192",
+              type: "image/png",
+              purpose: "maskable any"
+            },
+            {
+              src: "/icons/icon-384x384.png",
+              sizes: "384x384",
+              type: "image/png",
+              purpose: "maskable any"
+            },
+            {
+              src: "/icons/icon-512x512.png",
+              sizes: "512x512",
+              type: "image/png",
+              purpose: "maskable any"
+            }
+          ],
+          categories: ["food", "lifestyle", "productivity"],
+          shortcuts: [
+            {
+              name: "Nova Receita",
+              short_name: "Nova Receita",
+              description: "Criar nova receita",
+              url: "/recipes/new",
+              icons: [{ src: "/icons/shortcut-recipe.png", sizes: "192x192" }]
+            },
+            {
+              name: "Novo Lote",
+              short_name: "Novo Lote",
+              description: "Iniciar nova brassagem",
+              url: "/batches",
+              icons: [{ src: "/icons/shortcut-batch.png", sizes: "192x192" }]
+            },
+            {
+              name: "Temporizadores",
+              short_name: "Timers",
+              description: "Gerenciar temporizadores",
+              url: "/timers",
+              icons: [{ src: "/icons/shortcut-timer.png", sizes: "192x192" }]
+            }
+          ]
+        },
+        strategies: "injectManifest",
+        srcDir: "src",
+        filename: "sw.ts",
+        injectManifest: {
+          maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+        },
+      }),
+      mode === "standalone" && standaloneAssetsPlugin(),
+      mode === "standalone" && viteSingleFile(),
+    ].filter(Boolean),
+    resolve: {
+      alias: {
+        "@": path.resolve(__dirname, "./src"),
+      },
+    },
+  };
+});
