@@ -22,7 +22,11 @@ import CloudSyncPage from "./components/CloudSyncPage";
 import DevicesPage from "./components/DevicesPage";
 import TimersPage from "./components/TimersPage";
 import WebhooksPage from "./components/WebhooksPage";
+import OrganizationsPage from "./components/OrganizationsPage";
 import AiAssistant from "./components/AiAssistant";
+import FermentationSimulator from "./components/FermentationSimulator";
+import SharingPage from "./components/SharingPage";
+import WaterProfilePage from "./components/WaterProfilePage";
 import NotFound from "./pages/NotFound";
 import { SettingsTheme } from "./lib/settings";
 
@@ -75,6 +79,12 @@ const App = () => (
             <Route path="/cloud-sync" element={<CloudSyncPage />} />
             <Route path="/ai-assistant" element={<AiAssistant />} />
             <Route path="/timers" element={<TimersPage />} />
+            <Route path="/fermentation-simulator" element={<FermentationSimulator />} />
+            <Route path="/water-profile" element={<WaterProfilePage />} />
+            <Route path="/organizations" element={<OrganizationsPage />} />
+            <Route path="/sharing" element={<SharingPage />} />
+            <Route path="/share/recipe/:token" element={<div>Public Recipe Share</div>} />
+            <Route path="/share/batch/:token" element={<div>Public Batch Share</div>} />
             {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
             <Route path="*" element={<NotFound />} />
           </Routes>

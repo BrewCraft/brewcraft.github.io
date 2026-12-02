@@ -17,6 +17,10 @@ import {
   PaginationParams,
   PaginatedResponse,
   WebhookEventType,
+  Organization,
+  OrganizationMember,
+  ShareLink,
+  Comment,
 } from "../types.js";
 
 export interface StorageAdapter {
@@ -35,6 +39,10 @@ export interface StorageAdapter {
   webhookDeliveries: WebhookDeliveryStorage;
   styles: StyleStorage;
   timers: TimerStorage;
+  organizations: OrganizationStorage;
+  organizationMembers: OrganizationMemberStorage;
+  shareLinks: ShareLinkStorage;
+  comments: CommentStorage;
 }
 
 export interface UserStorage {
@@ -167,4 +175,43 @@ export interface TimerStorage {
   findByUserId(userId: string, params: PaginationParams): Promise<PaginatedResponse<Timer>>;
   update(id: string, data: Partial<Timer>): Promise<Timer | null>;
   softDelete(id: string): Promise<boolean>;
+}
+
+export interface OrganizationStorage {
+  create(org: Organization): Promise<Organization>;
+  findById(id: string): Promise<Organization | null>;
+  findByUserId(userId: string): Promise<Organization[]>;
+  findByMemberId(userId: string): Promise<Organization[]>;
+  update(id: string, data: Partial<Organization>): Promise<Organization | null>;
+  delete(id: string): Promise<boolean>;
+}
+
+export interface OrganizationMemberStorage {
+  create(member: OrganizationMember): Promise<OrganizationMember>;
+  findById(id: string): Promise<OrganizationMember | null>;
+  findByOrganizationId(organizationId: string): Promise<OrganizationMember[]>;
+  findByUserIdAndOrgId(userId: string, organizationId: string): Promise<OrganizationMember | null>;
+  findByEmailAndOrgId(email: string, organizationId: string): Promise<OrganizationMember | null>;
+  update(id: string, data: Partial<OrganizationMember>): Promise<OrganizationMember | null>;
+  delete(id: string): Promise<boolean>;
+  deleteByOrgAndUser(organizationId: string, userId: string): Promise<boolean>;
+}
+
+export interface ShareLinkStorage {
+  create(link: ShareLink): Promise<ShareLink>;
+  findById(id: string): Promise<ShareLink | null>;
+  findByToken(token: string): Promise<ShareLink | null>;
+  findByUserId(userId: string): Promise<ShareLink[]>;
+  findByResourceId(resourceId: string, type: "recipe" | "batch"): Promise<ShareLink[]>;
+  update(id: string, data: Partial<ShareLink>): Promise<ShareLink | null>;
+  delete(id: string): Promise<boolean>;
+  incrementViewCount(id: string): Promise<ShareLink | null>;
+}
+
+export interface CommentStorage {
+  create(comment: Comment): Promise<Comment>;
+  findById(id: string): Promise<Comment | null>;
+  findByShareToken(shareToken: string): Promise<Comment[]>;
+  update(id: string, data: Partial<Comment>): Promise<Comment | null>;
+  delete(id: string): Promise<boolean>;
 }

@@ -28,6 +28,8 @@ export interface RawISpindelPayload {
   RSSI?: number | string;
   rssi?: number | string;
   timestamp?: string;
+  IP?: string;
+  ip?: string;
 }
 
 export interface ParsedISpindelPayload {
@@ -40,6 +42,7 @@ export interface ParsedISpindelPayload {
   interval?: number;
   rssi?: number;
   timestamp: string;
+  ip?: string;
 }
 
 function toFiniteNumber(value: unknown): number | undefined {
@@ -118,6 +121,7 @@ export function parseISpindelPayload(raw: RawISpindelPayload, allowedNames?: str
     interval: toFiniteNumber(raw.interval),
     rssi: toFiniteNumber(raw.RSSI ?? raw.rssi),
     timestamp: toIsoTimestamp(raw.timestamp),
+    ip: raw.IP ?? raw.ip,
   };
 }
 

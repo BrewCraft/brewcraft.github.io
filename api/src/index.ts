@@ -25,6 +25,8 @@ import { inventoryRouter } from "./routes/inventory.js";
 import { profilesRouter } from "./routes/profiles.js";
 import { timersRouter } from "./routes/timers.js";
 import { stylesRouter } from "./routes/styles.js";
+import { organizationsRouter } from "./routes/organizations.js";
+import { sharingRouter } from "./routes/sharing.js";
 import { webhooksRouter } from "./webhooks/routes.js";
 import { webhookQueue } from "./webhooks/queue.js";
 
@@ -76,6 +78,8 @@ app.use("/api/inventory", inventoryRouter);
 app.use("/api/profiles", profilesRouter);
 app.use("/api/timers", timersRouter);
 app.use("/api/styles", stylesRouter);
+app.use("/api/organizations", organizationsRouter);
+app.use("/api", sharingRouter);
 app.use("/api/webhooks", webhooksRouter);
 
 const paginationSchema = z.object({

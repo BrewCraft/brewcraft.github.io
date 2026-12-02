@@ -1,7 +1,8 @@
 import express, { Request, Response, NextFunction } from "express";
 import { WebSocketServer, WebSocket } from "ws";
 import { createServer, Server as HttpServer } from "http";
-import { IncomingDeviceReading, BrewBloxBlock } from "@brewcraft/bridge-shared";
+import { IncomingDeviceReading, BrewBloxBlock, OTAConfigExtended, OTATarget, FirmwareManifest, OTAProvider } from "@brewcraft/bridge-shared";
+import { createOTAManager, registerOTAEndpoints, BLEDFUProvider, HttpOTAProvider, OTAManager, OTASession } from "@brewcraft/bridge-shared";
 import { tiltMqttClient } from "./mqtt-client.js";
 import { 
   BrewPiClient, 
@@ -65,11 +66,51 @@ export class TiltHttpServer {
   private brewbloxDevices: Map<string, BrewBloxDeviceConfig> = new Map();
   private brewpiPollInterval: ReturnType<typeof setInterval> | null = null;
   private brewbloxPollInterval: ReturnType<typeof setInterval> | null = null;
+  private otaManager: OTAManager | null = null;
 
   constructor(private config: HttpServerConfig) {
     this.app = express();
     this.server = createServer(this.app);
     this.wss = new WebSocketServer({ server: this.server, path: "/stream" });
+    // OTA Setup
+    const otaConfig: OTAConfigExtended = {
+      enabled: true,
+      autoCheckIntervalMs: 24 * 60 * 60 * 1000,
+      downloadTimeoutMs: 60000,
+      applyTimeoutMs: 300000,
+      allowedDeviceKinds: ["tilt", "ispindel", "rapt", "brewpi"],
+      requireManualConfirm: true,
+      rollbackOnFailure: true,
+      timeoutMs: 600000,
+      chunkSize: 2048,
+      maxRetries: 3,
+      validateSignature: false,
+    };
+    this.otaManager = createOTAManager(otaConfig);
+    const httpOtaProvider = new HttpOTAProvider(otaConfig);
+    const bleDfuProvider = new BLEDFUProvider(otaConfig);
+    this.otaManager.registerProvider("http", httpOtaProvider);
+    this.otaManager.registerProvider("ble-dfu", bleDfuProvider);
+
+    // Register OTA endpoints
+    registerOTAEndpoints(this.app, (req: Request, res: Response, next: NextFunction) => next(), this.otaManager);
+
+    // Event listener for OTA session completion to trigger BLE DFU on Tilt devices
+    this.otaManager.on("sessionCompleted", async (sessionId: string, success: boolean) => {
+      const session = this.otaManager?.getSession(sessionId);
+      if (success && session && session.provider === "http" && session.target.deviceKind === "tilt") {
+        console.log(`[OTA] HTTP session complete for Tilt device ${session.target.deviceId}, triggering BLE DFU`);
+        try {
+          await this.otaManager!.startOTA({
+            deviceId: session.target.deviceId,
+            deviceKind: session.target.deviceKind,
+            identifier: session.target.identifier,
+          } as OTATarget, session.manifest, session.binary, "ble-dfu");
+        } catch (err) {
+          console.error(`[OTA] Failed to start BLE DFU for ${session.target.deviceId}:`, err);
+        }
+      }
+    });
     this.setupMiddleware();
     this.setupRoutes();
     this.setupWebSocket();

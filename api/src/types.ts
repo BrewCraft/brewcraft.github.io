@@ -511,3 +511,93 @@ export interface UpdateTimerRequest extends Partial<CreateTimerRequest> {
   remainingTime?: number;
   updatedAt: string;
 }
+
+export type OrganizationRole = "owner" | "admin" | "member" | "viewer";
+
+export interface Organization {
+  id: string;
+  name: string;
+  description?: string;
+  ownerId: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface OrganizationMember {
+  id: string;
+  organizationId: string;
+  userId: string;
+  email: string;
+  name: string;
+  role: OrganizationRole;
+  status: "pending" | "active";
+  invitedBy: string;
+  invitedAt: string;
+  acceptedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ShareLink {
+  id: string;
+  token: string;
+  type: "recipe" | "batch";
+  resourceId: string;
+  userId: string;
+  passwordHash?: string;
+  expiresAt?: string;
+  allowComments: boolean;
+  viewCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Comment {
+  id: string;
+  shareToken: string;
+  userId?: string;
+  userName: string;
+  userEmail?: string;
+  content: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateOrganizationRequest {
+  name: string;
+  description?: string;
+}
+
+export interface UpdateOrganizationRequest {
+  name?: string;
+  description?: string;
+}
+
+export interface InviteMemberRequest {
+  email: string;
+  role: OrganizationRole;
+}
+
+export interface UpdateMemberRoleRequest {
+  role: OrganizationRole;
+}
+
+export interface CreateShareLinkRequest {
+  recipeId?: string;
+  batchId?: string;
+  expiresIn?: number;
+  password?: string;
+  allowComments?: boolean;
+}
+
+export interface UpdateShareLinkRequest {
+  expiresIn?: number;
+  password?: string | null;
+  allowComments?: boolean;
+}
+
+export interface CreateCommentRequest {
+  userName: string;
+  userEmail?: string;
+  content: string;
+}

@@ -16,6 +16,10 @@ import {
   Radio,
   X,
   Globe,
+  FlaskConical,
+  Droplets,
+  Users,
+  Share2,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { NavLink, useLocation } from "react-router-dom";
@@ -161,6 +165,7 @@ export function AppSidebar() {
     { title: t("Receitas", "Recipes"), url: "/recipes", icon: FileText },
     { title: t("Lotes", "Batches"), url: "/batches", icon: Beaker },
     { title: t("Inventário", "Inventory"), url: "/inventory", icon: Package },
+    { title: t("Organizações", "Organizations"), url: "/organizations", icon: Users },
     { title: t("Assistente IA", "AI Assistant"), url: "/ai-assistant", icon: Sparkles },
   ];
 
@@ -170,6 +175,9 @@ export function AppSidebar() {
     { title: t("Temporizadores", "Timers"), url: "/timers", icon: Timer },
     { title: t("Dispositivos", "Devices"), url: "/devices", icon: Radio },
     { title: t("Webhooks", "Webhooks"), url: "/webhooks", icon: Globe },
+    { title: t("Simulador Fermentação", "Fermentation Simulator"), url: "/fermentation-simulator", icon: FlaskConical },
+  { title: t("Perfil de Água", "Water Profile"), url: "/water-profile", icon: Droplets },
+    { title: t("Compartilhamento", "Sharing"), url: "/sharing", icon: Share2 },
     { title: t("Estilos", "Styles"), url: "/styles", icon: BookOpen },
     { title: t("Relatórios", "Reports"), url: "/reports", icon: BarChart3 },
   ];

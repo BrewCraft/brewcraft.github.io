@@ -18,6 +18,10 @@ import {
   PaginationParams,
   PaginatedResponse,
   WebhookEventType,
+  Organization,
+  OrganizationMember,
+  ShareLink,
+  Comment,
 } from "../types.js";
 import { StorageAdapter } from "./index.js";
 
@@ -71,6 +75,10 @@ export class InMemoryStorage implements StorageAdapter {
   public webhookDeliveriesMap = new Map<string, WebhookDelivery>();
   public stylesMap = new Map<string, BJCPStyle>();
   public timersMap = new Map<string, Timer>();
+  public organizationsMap = new Map<string, Organization>();
+  public organizationMembersMap = new Map<string, OrganizationMember>();
+  public shareLinksMap = new Map<string, ShareLink>();
+  public commentsMap = new Map<string, Comment>();
 
   users = {
     create: async (user: User): Promise<User> => {
@@ -458,8 +466,130 @@ export class InMemoryStorage implements StorageAdapter {
     },
     softDelete: async (id: string): Promise<boolean> => this.timersMap.delete(id),
   };
-}
 
+  organizations = {
+    create: async (org: Organization): Promise<Organization> => {
+      this.organizationsMap.set(org.id, org);
+      return org;
+    },
+    findById: async (id: string): Promise<Organization | null> => this.organizationsMap.get(id) ?? null,
+    findByUserId: async (userId: string): Promise<Organization[]> =>
+      Array.from(this.organizationsMap.values()).filter((o) => o.ownerId === userId),
+    findByMemberId: async (userId: string): Promise<Organization[]> => {
+      const memberOrgIds = new Set(
+        Array.from(this.organizationMembersMap.values())
+          .filter((m) => m.userId === userId && m.status === "active")
+          .map((m) => m.organizationId)
+      );
+      return Array.from(this.organizationsMap.values()).filter((o) => memberOrgIds.has(o.id));
+    },
+    update: async (id: string, data: Partial<Organization>): Promise<Organization | null> => {
+      const org = this.organizationsMap.get(id);
+      if (!org) return null;
+      const updated = { ...org, ...data, updatedAt: new Date().toISOString() };
+      this.organizationsMap.set(id, updated);
+      return updated;
+    },
+    delete: async (id: string): Promise<boolean> => {
+      const deleted = this.organizationsMap.delete(id);
+      if (deleted) {
+        for (const [key, member] of this.organizationMembersMap.entries()) {
+          if (member.organizationId === id) {
+            this.organizationMembersMap.delete(key);
+          }
+        }
+      }
+      return deleted;
+    },
+  };
+
+  organizationMembers = {
+    create: async (member: OrganizationMember): Promise<OrganizationMember> => {
+      this.organizationMembersMap.set(member.id, member);
+      return member;
+    },
+    findById: async (id: string): Promise<OrganizationMember | null> => this.organizationMembersMap.get(id) ?? null,
+    findByOrganizationId: async (organizationId: string): Promise<OrganizationMember[]> =>
+      Array.from(this.organizationMembersMap.values())
+        .filter((m) => m.organizationId === organizationId)
+        .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()),
+    findByUserIdAndOrgId: async (userId: string, organizationId: string): Promise<OrganizationMember | null> =>
+      Array.from(this.organizationMembersMap.values()).find(
+        (m) => m.userId === userId && m.organizationId === organizationId
+      ) ?? null,
+    findByEmailAndOrgId: async (email: string, organizationId: string): Promise<OrganizationMember | null> =>
+      Array.from(this.organizationMembersMap.values()).find(
+        (m) => m.email === email && m.organizationId === organizationId
+      ) ?? null,
+    update: async (id: string, data: Partial<OrganizationMember>): Promise<OrganizationMember | null> => {
+      const member = this.organizationMembersMap.get(id);
+      if (!member) return null;
+      const updated = { ...member, ...data, updatedAt: new Date().toISOString() };
+      this.organizationMembersMap.set(id, updated);
+      return updated;
+    },
+    delete: async (id: string): Promise<boolean> => this.organizationMembersMap.delete(id),
+    deleteByOrgAndUser: async (organizationId: string, userId: string): Promise<boolean> => {
+      for (const [key, member] of this.organizationMembersMap.entries()) {
+        if (member.organizationId === organizationId && member.userId === userId) {
+          return this.organizationMembersMap.delete(key);
+        }
+      }
+      return false;
+    },
+  };
+
+  shareLinks = {
+    create: async (link: ShareLink): Promise<ShareLink> => {
+      this.shareLinksMap.set(link.id, link);
+      return link;
+    },
+    findById: async (id: string): Promise<ShareLink | null> => this.shareLinksMap.get(id) ?? null,
+    findByToken: async (token: string): Promise<ShareLink | null> =>
+      Array.from(this.shareLinksMap.values()).find((l) => l.token === token) ?? null,
+    findByUserId: async (userId: string): Promise<ShareLink[]> =>
+      Array.from(this.shareLinksMap.values())
+        .filter((l) => l.userId === userId)
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()),
+    findByResourceId: async (resourceId: string, type: "recipe" | "batch"): Promise<ShareLink[]> =>
+      Array.from(this.shareLinksMap.values()).filter((l) => l.resourceId === resourceId && l.type === type),
+    update: async (id: string, data: Partial<ShareLink>): Promise<ShareLink | null> => {
+      const link = this.shareLinksMap.get(id);
+      if (!link) return null;
+      const updated = { ...link, ...data, updatedAt: new Date().toISOString() };
+      this.shareLinksMap.set(id, updated);
+      return updated;
+    },
+    delete: async (id: string): Promise<boolean> => this.shareLinksMap.delete(id),
+    incrementViewCount: async (id: string): Promise<ShareLink | null> => {
+      const link = this.shareLinksMap.get(id);
+      if (!link) return null;
+      const updated = { ...link, viewCount: link.viewCount + 1, updatedAt: new Date().toISOString() };
+      this.shareLinksMap.set(id, updated);
+      return updated;
+    },
+  };
+
+  comments = {
+    create: async (comment: Comment): Promise<Comment> => {
+      this.commentsMap.set(comment.id, comment);
+      return comment;
+    },
+    findById: async (id: string): Promise<Comment | null> => this.commentsMap.get(id) ?? null,
+    findByShareToken: async (shareToken: string): Promise<Comment[]> =>
+      Array.from(this.commentsMap.values())
+        .filter((c) => c.shareToken === shareToken)
+        .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()),
+    update: async (id: string, data: Partial<Comment>): Promise<Comment | null> => {
+      const comment = this.commentsMap.get(id);
+      if (!comment) return null;
+      const updated = { ...comment, ...data, updatedAt: new Date().toISOString() };
+      this.commentsMap.set(id, updated);
+      return updated;
+    },
+    delete: async (id: string): Promise<boolean> => this.commentsMap.delete(id),
+  };
+}
 
 export function seedStyles(styles?: BJCPStyle[]): void {
   if (!styles) return;

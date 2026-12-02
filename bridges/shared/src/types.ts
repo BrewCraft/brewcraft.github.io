@@ -138,3 +138,112 @@ export interface OTAConfig {
   requireManualConfirm: boolean; // default true
   rollbackOnFailure: boolean; // default true
 }
+
+export type OTAProvider = "http" | "ble-dfu" | "mqtt";
+
+export interface OTATarget {
+  deviceId: string;
+  deviceKind: DeviceKind;
+  identifier: string;
+  hardwareVersion?: string;
+  currentFirmwareVersion?: string;
+}
+
+export interface OTASession {
+  sessionId: string;
+  target: OTATarget;
+  provider: OTAProvider;
+  manifest: FirmwareManifest;
+  binary: Buffer;
+  progress: OTAProgress;
+  rollbackData?: RollbackData;
+  config: OTAConfigExtended;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RollbackData {
+  previousVersion: string;
+  previousBinary: Buffer;
+  previousManifest: FirmwareManifest;
+  backupTimestamp: string;
+}
+
+export interface OTAConfigExtended extends OTAConfig {
+  timeoutMs: number;
+  chunkSize: number;
+  maxRetries: number;
+  validateSignature: boolean;
+  signaturePublicKey?: string;
+  httpEndpoint?: string;
+  mqttTopicPrefix?: string;
+  bleServiceUuid?: string;
+  bleControlPointUuid?: string;
+  blePacketUuid?: string;
+}
+
+export interface BinaryValidationResult {
+  valid: boolean;
+  expectedChecksum: string;
+  actualChecksum: string;
+  expectedSize: number;
+  actualSize: number;
+  errors: string[];
+}
+
+export interface DFUServiceUuids {
+  service: string;
+  controlPoint: string;
+  packet: string;
+}
+
+export interface BLEPeripheral {
+  id: string;
+  address: string;
+  connect(): Promise<void>;
+  disconnect(): Promise<void>;
+  discoverServices(serviceUuids: string[]): Promise<void>;
+  on(event: "servicesDiscover", listener: (services: BLEService[]) => void): this;
+  on(event: "disconnect", listener: () => void): this;
+}
+
+export interface BLEService {
+  uuid: string;
+  characteristics: BLECharacteristic[];
+  discoverCharacteristics(uuids: string[]): Promise<void>;
+  on(event: "characteristicsDiscover", listener: (characteristics: BLECharacteristic[]) => void): this;
+}
+
+export interface BLECharacteristic {
+  uuid: string;
+  properties: string[];
+  write(data: Buffer, withoutResponse: boolean): Promise<void>;
+  notify(enabled: boolean): Promise<void>;
+  on(event: "data", listener: (data: Buffer, isNotification: boolean) => void): this;
+  on(event: "notify", listener: (state: boolean) => void): this;
+  removeListener?(event: "data", listener: (data: Buffer, isNotification: boolean) => void): this;
+  removeListener?(event: string, listener: (...args: unknown[]) => void): this;
+  removeAllListeners?(event?: string): this;
+}
+
+export interface MQTTOptions {
+  brokerUrl: string;
+  username?: string;
+  password?: string;
+  clientIdPrefix: string;
+  tlsCa?: string;
+  tlsCert?: string;
+  tlsKey?: string;
+  reconnectPeriod?: number;
+  connectTimeout?: number;
+}
+
+export interface OTAManagerEvents {
+  progress: (sessionId: string, progress: OTAProgress) => void;
+  sessionCreated: (session: OTASession) => void;
+  sessionCompleted: (sessionId: string, success: boolean) => void;
+  sessionError: (sessionId: string, error: Error) => void;
+  binaryValidated: (sessionId: string, result: BinaryValidationResult) => void;
+  rollbackStarted: (sessionId: string) => void;
+  rollbackCompleted: (sessionId: string, success: boolean) => void;
+}

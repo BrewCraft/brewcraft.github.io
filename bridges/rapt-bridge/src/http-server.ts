@@ -21,6 +21,7 @@ import {
   type DeviceKind,
   type ReadingSource
 } from "@brewcraft/bridge-shared";
+import { createOTAManager, registerOTAEndpoints, HttpOTAProvider } from "@brewcraft/bridge-shared";
 
 interface IncomingDeviceReading {
   type: "reading";
@@ -45,6 +46,26 @@ const config = getConfig();
 const app = express();
 const httpServer: HttpServer = createServer(app);
 const wss = new WebSocketServer({ server: httpServer, path: "/stream" });
+
+
+// OTA Setup
+const otaConfig = {
+  timeoutMs: 120000, // 2 min for cloud check
+  chunkSize: 4096,
+  maxRetries: 3,
+  validateSignature: false,
+};
+const otaManager = createOTAManager(otaConfig);
+
+// Auth middleware (must be defined before OTA endpoints use it)
+const authMiddleware = (req: Request, res: Response, next: NextFunction) => {
+  // For RAPT bridge, we don't have built-in auth - allow all for now
+  next();
+};
+
+// Register OTA endpoints
+registerOTAEndpoints(app, authMiddleware, otaManager);
+
 
 const clients = new Set<WebSocket>();
 let lastPollTime = 0;
@@ -75,6 +96,7 @@ app.use((req: Request, res: Response, next: NextFunction) => {
   if (req.method === "OPTIONS") return res.sendStatus(204);
   next();
 });
+
 
 app.get("/health", (_req: Request, res: Response) => {
   res.json({
@@ -565,6 +587,39 @@ function handleIncomingReading(reading: SharedIncomingDeviceReading) {
   broadcast({ type: "reading", payload: raptPayload });
   raptMqttClient.publishRaptReading({ type: "reading", payload: raptPayload });
 }
+
+
+// OTA Event listener for session completion
+otaManager.on("sessionCompleted", async (sessionId: string, success: boolean) => {
+  if (success) {
+    const session = otaManager.getSession(sessionId);
+    if (session?.target?.deviceId) {
+      // Trigger RAPT cloud firmware check/update via RAPT API
+      try {
+        const token = await raptClient.getToken();
+        if (token) {
+          // Call RAPT API to notify of firmware completion
+          await fetch(`${config.RAPT_API_BASE}/api/devices/${session.target.deviceId}/firmware/complete`, {
+            method: "POST",
+            headers: { 
+              "Authorization": `Bearer ${token}`,
+              "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+              version: session.manifest.version,
+              provider: session.provider,
+              completedAt: Date.now(),
+            }),
+          });
+          console.log(`[OTA] Notified RAPT cloud of firmware completion for ${session.target.deviceId}`);
+        }
+      } catch (error) {
+        console.error(`[OTA] Failed to notify RAPT cloud of firmware completion:`, error);
+      }
+    }
+  }
+});
+
 
 let pollInterval: ReturnType<typeof setInterval> | null = null;
 

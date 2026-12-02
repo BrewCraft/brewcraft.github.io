@@ -4,7 +4,7 @@ import { createServer } from "http";
 import dgram from "dgram";
 import { parseISpindelPayload, toIncomingDeviceReading, ParsedISpindelPayload } from "./parser.js";
 import { getConfig } from "./config.js";
-import { IncomingDeviceReading, BridgeDevice, BridgeReading, BridgeHealth, BrewBloxBlock } from "@brewcraft/bridge-shared";
+import { IncomingDeviceReading, BridgeDevice, BridgeReading, BridgeHealth, BrewBloxBlock, OTASession, OTAProgress } from "@brewcraft/bridge-shared";
 import { registerFirmwareEndpoints, updateDeviceVersion, getStorage } from "./firmware.js";
 import { getLatestFirmwareVersion, getDeviceVersion } from "./firmware.js";
 import { ispindelMqttClient } from "./mqtt-client.js";
@@ -18,6 +18,7 @@ import {
   mapBrewPiReadingToIncoming,
   mapBrewBloxBlockToIncoming
 } from "@brewcraft/bridge-shared";
+import { createOTAManager, registerOTAEndpoints, OTAManager } from "@brewcraft/bridge-shared";
 
 interface DeviceState {
   lastReading: ParsedISpindelPayload;
@@ -44,6 +45,17 @@ export function createHttpServer() {
   const brewbloxDevices = new Map<string, { id: string; label: string; config: BrewBloxConfig; blockId: string }>();
   let brewpiPollInterval: ReturnType<typeof setInterval> | null = null;
   let brewbloxPollInterval: ReturnType<typeof setInterval> | null = null;
+
+  // OTA Setup
+  const otaManager = createOTAManager({
+    timeoutMs: 300000, // 5 min
+    chunkSize: 4096,
+    maxRetries: 3,
+    validateSignature: false,
+  });
+
+  // Register OTA endpoints
+  registerOTAEndpoints(app, authMiddleware, otaManager);
 
   const cleanupInterval = setInterval(() => {
     const now = Date.now();
@@ -126,6 +138,11 @@ export function createHttpServer() {
   app.post("/data", authMiddleware, (req: Request, res: Response) => {
     try {
       const parsed = parseISpindelPayload(req.body, config.ISPINDEL_ALLOWED_NAMES);
+      // Capture client IP for OTA updates
+      const clientIp = req.ip || req.socket.remoteAddress;
+      if (clientIp) {
+        parsed.ip = clientIp.replace(/^::ffff:/, "");
+      }
       handleReading(parsed);
       res.json({ success: true });
     } catch (err) {
@@ -548,6 +565,67 @@ export function createHttpServer() {
     ispindelMqttClient.publishISpindelReading(reading);
   }
 
+  // OTA Integration for iSpindel devices
+  // Listen to OTAManager events to trigger actual firmware update on the device
+  otaManager.on("sessionCompleted", async (sessionId: string, success: boolean) => {
+    if (!success) {
+      console.log(`[OTA] Session ${sessionId} failed, skipping device trigger`);
+      return;
+    }
+
+    const session = otaManager.getSession(sessionId);
+    if (!session) {
+      console.error(`[OTA] Session ${sessionId} not found`);
+      return;
+    }
+
+    const { target, manifest } = session;
+    if (target.deviceKind !== "ispindel") {
+      return; // Only handle iSpindel devices
+    }
+
+    await triggerISpindelOTA(target.identifier, manifest.downloadUrl, manifest.version);
+  });
+
+  otaManager.on("sessionError", (sessionId: string, error: Error) => {
+    console.error(`[OTA] Session ${sessionId} error:`, error.message);
+  });
+
+  async function triggerISpindelOTA(deviceIdentifier: string, firmwareUrl: string, version: string): Promise<void> {
+    try {
+      const device = devices.get(deviceIdentifier);
+      if (!device) {
+        console.error(`[OTA] Device ${deviceIdentifier} not found`);
+        return;
+      }
+
+      const deviceIp = device.lastReading.ip;
+      if (!deviceIp) {
+        console.error(`[OTA] Device ${deviceIdentifier} IP not available`);
+        return;
+      }
+
+      console.log(`[OTA] Triggering firmware update v${version} on ${deviceIdentifier} (${deviceIp})`);
+
+      // Trigger OTA update via HTTP POST to iSpindel's OTA endpoint
+      const response = await fetch(`http://${deviceIp}/ota/update`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: firmwareUrl }),
+      });
+
+      if (!response.ok) {
+        const errorText = await response.text().catch(() => "");
+        console.error(`[OTA] Failed to trigger update on ${deviceIdentifier}: ${response.status} ${response.statusText} - ${errorText}`);
+      } else {
+        const result = await response.json().catch(() => ({}));
+        console.log(`[OTA] Update triggered on ${deviceIdentifier} (${deviceIp}):`, result);
+      }
+    } catch (err) {
+      console.error(`[OTA] Error triggering update on ${deviceIdentifier}:`, err);
+    }
+  }
+
   let udpServer: dgram.Socket | null = null;
   if (config.ISPINDEL_UDP_PORT) {
     udpServer = dgram.createSocket("udp4");
@@ -555,6 +633,8 @@ export function createHttpServer() {
       try {
         const raw = JSON.parse(msg.toString());
         const parsed = parseISpindelPayload(raw, config.ISPINDEL_ALLOWED_NAMES);
+        // Capture remote IP from UDP packet
+        // Note: UDP doesn't have req.ip, but we could get it from the socket
         handleReading(parsed);
       } catch (err) {
         console.error("UDP parse error:", err);
