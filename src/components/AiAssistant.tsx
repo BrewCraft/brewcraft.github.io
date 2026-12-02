@@ -148,6 +148,11 @@ const MODEL_LABELS: Record<string, string> = {
   "gemini-3.8-live-extended-thinking": "Gemini 3.8 Live Extended Thinking",
 };
 
+let activeConversation: { messages: Message[]; chatId: string | null } = {
+  messages: [],
+  chatId: null,
+};
+
 const ApiKeySetupCard: React.FC<{
   currentKey: string;
   onSave: (key: string) => void;
@@ -412,9 +417,9 @@ const KeyManagementButton: React.FC<{
 };
 
 export default function AiAssistant() {
-  const [messages, setMessages] = useState<Message[]>([]);
+  const [messages, setMessages] = useState<Message[]>(() => activeConversation.messages);
   const [history, setHistory] = useState<ChatSession[]>([]);
-  const [activeChatId, setActiveChatId] = useState<string | null>(null);
+  const [activeChatId, setActiveChatId] = useState<string | null>(() => activeConversation.chatId);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [cloudSyncEnabled, setCloudSyncEnabled] = useState(() => {
     if (typeof window === "undefined") return false;
@@ -478,12 +483,12 @@ export default function AiAssistant() {
 
   useEffect(() => {
     const savedChats = readStoredAiChats();
-    if (savedChats.length > 0) {
-      setHistory(savedChats);
-      setActiveChatId(savedChats[0].id);
-      setMessages(savedChats[0].messages);
-    }
+    setHistory(savedChats);
   }, []);
+
+  useEffect(() => {
+    activeConversation = { messages, chatId: activeChatId };
+  }, [messages, activeChatId]);
 
   useEffect(() => {
     if (isHistoryOpen && cloudSyncEnabled) {
