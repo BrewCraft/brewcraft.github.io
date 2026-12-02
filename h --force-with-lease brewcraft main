@@ -1,0 +1,79 @@
+[33mec689bc[m[33m ([m[1;31mbrewcraft/main[m[33m)[m feat: implementa monitoramento, dispositivos, alertas, API REST, webhooks e timers sincronizados
+[33m27943db[m Fix mobile responsiveness and prevent horizontal overflow
+[33m2d656a7[m Improve mobile sidebar menu trigger and close behavior
+[33mff94a04[m Fix Dashboard syntax error
+[33m13f5461[m Add collapsible capabilities section to Dashboard
+[33mcefe732[m feat: integrate fermentation monitoring, alerts and persistent timers
+[33me86ba0d[m fix(ai,sidebar): guard unsolicited recipe proposals, fix approval layout, remove profiles submenu
+[33m3815dbd[m fix(backup,recipes): secure backup favorites/API key and sync recipe form conflicts
+[33ma192e7a[m fix(recipes): define missing view state, libraryRecipes and fix recipe versioning
+[33m0e64b62[m feat: PDF export for recipes
+[33m47f3015[m feat: recipe library tab with copy-to-mine
+[33m115f098[m feat: BeerXML import/export UI in recipes page
+[33m87b36c5[m feat: recipe versioning UI (history, save version, restore)
+[33m17ea770[m feat: fermentation measurement data model
+[33mbbc4960[m feat: BeerXML import/export utility
+[33md4ba4e7[m feat: recipe versioning data model and migration
+[33m2ba9516[m fundo branco corrigido
+[33m0666fef[m refactor: remove cloud sync section from settings page
+[33mc42f955[m feat: separate cloud sync page from settings
+[33m99e134a[m fix(offline): use asset updated_at and recreate release on workflow run
+[33m5f14f29[m fix(ai-assistant): use native Select for models and remove duplicate labels
+[33m5f5e0ae[m fix(ai-assistant): resolve TDZ crash and add defensive ErrorBoundary
+[33m21c7a5a[m feat: image support detection, handle model without image input
+[33m3bb8c14[m ux: Escape to dismiss proposals/key card, Rejeitar button destructive, improve proposal dismissal
+[33m214f4ec[m feat: improved API key card with close button, show current key, edit flow
+[33mb5ec79d[m fix: show API key setup card when tutorial open, fix model selector save
+[33m4dd5678[m ui: model selector icon outside button, key button with label, fix change key flow
+[33mf636df3[m feat: user-managed Gemini API key with tutorial, model selector and key management UI
+[33m546d397[m fix: remove googleSearch grounding e usa v1beta no Gemini
+[33me4f8bda[m Update gemini.ts
+[33m3818f99[m Update gemini.ts
+[33m8e9cb21[m Ajusta layout do botão de versão offline
+[33m2ddc378[m Corrige erro CORS na consulta da versão offline
+[33mb59473e[m[33m ([m[1;33mtag: [m[1;33moffline-latest[m[33m)[m Implementa publicação automática da versão offline
+[33me3c454d[m Conclui auditoria técnica e corrige ESLint
+[33m47e4c88[m Adiciona testes integrados e corrige falhas
+[33m783d6c8[m Adiciona calculadora de volumes e eficiência
+[33m6e980cf[m Adiciona calculadora de volumes e eficiência
+[33m0fa7a2c[m Implementa acesso do Gemini aos dados das receitas
+[33maaeb2a7[m Update AGENTS.md
+[33me136a9b[m Update AiAssistant.tsx
+[33m830f7f3[m Update AiAssistant.tsx
+[33m9ad6969[m Add files via upload
+[33m381d089[m Update gemini.ts
+[33m85c9bd3[m Update gemini.ts
+[33m300d4e9[m Add files via upload
+[33m9e218f8[m Delete src/lib/catalog.ts
+[33m76ddb5d[m Add files via upload
+[33mf59a66a[m Delete src/components/InventoryPage.tsx
+[33m41d944a[m Delete src/components/RecipeFormPage.tsx
+[33m2afd1f0[m Update CanecaLimpa.tsx
+[33m9fdb924[m Add files via upload
+[33mfd190eb[m Delete caneca-limpa.svg
+[33mf511b97[m Update caneca-limpa.svg
+[33mb6d8d3f[m Update caneca-limpa.svg
+[33me884a14[m Add files via upload
+[33mf80876b[m Delete src/components/RecipesPage.tsx
+[33m63bbd42[m Delete src/components/CanecaLimpa.tsx
+[33m97341e1[m Add files via upload
+[33m98fba65[m Delete src/index.css
+[33m49e4876[m Update index.css
+[33ma276096[m Update index.css
+[33m187d771[m Update CanecaLimpa.tsx
+[33mebc0e09[m Update RecipesPage.tsx
+[33md1dfdc6[m Atualiza caneca, fontes e visualizações de receitas; preserva correções do assistente
+[33m20b5220[m Gera build final com o novo Assistente IA e modelos Gemini
+[33me3974e2[m Aplica correções no Assistente IA
+[33mc1487d8[m Update gemini.ts
+[33m0b3b067[m Update gemini.ts
+[33m15bc653[m Update recipe-calc.ts
+[33m030aa3a[m Add files via upload
+[33m654276d[m Delete src/lib/brewing.test.ts
+[33m7c643b7[m Update brewing.ts
+[33m6f0c0c7[m Update gemini.ts
+[33m504f616[m Update StyleDetailPage.tsx
+[33mcda45ea[m Update CalculatorsPage.tsx
+[33m011ecee[m Update AiAssistant.tsx
+[33m1d2c612[m Update gemini.ts
+[33mcf4be27[m Corrige IDs oficiais dos modelos da API do Gemini no seletor para resolver erro 404

@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import {
   Copy, Eye, Plus, Search, Star, Trash2, List, LayoutGrid,
   Grid3X3, Download, FileUp, Upload, X, Filter, GitCompare, History,
+  FileJson, FileCode, FileText, FileSpreadsheet,
 } from "lucide-react";
 import { toast } from "sonner";
 import { cloneRecipeForUser, recipeStats, srmToHex, defaultEquipment, type Recipe, createRecipeSnapshot } from "@/lib/recipe-calc";
@@ -594,17 +595,17 @@ export default function RecipesPage() {
               )}
               {/* Exportar BeerXML */}
               <Button variant="ghost" size="icon" aria-label="Exportar BeerXML" title="Exportar BeerXML" onClick={() => exportRecipe(r)}>
-                <Download className="h-4 w-4" />
+                <FileJson className="h-4 w-4" />
               </Button>
               {/* Exportar BeerSmith (.bsmx) */}
-              <Button variant="ghost" size="icon" aria-label="Exportar BeerSmith" title="Exportar BeerSmith (.bsmx)" onClick={() => exportRecipeBeerSmith(r)}>
-                <Download className="h-4 w-4 mr-1" />
-                <span className="text-xs">BS</span>
+              <Button variant="ghost" size="icon" className="inline-flex items-center justify-center gap-1" aria-label="Exportar BeerSmith" title="Exportar BeerSmith (.bsmx)" onClick={() => exportRecipeBeerSmith(r)}>
+                <FileCode className="h-4 w-4" />
+                <span className="text-[10px] font-semibold px-1 rounded bg-muted">BS</span>
               </Button>
-              {/* Exportar Brewfather (JSON) */}
-              <Button variant="ghost" size="icon" aria-label="Exportar Brewfather" title="Exportar Brewfather (JSON)" onClick={() => exportRecipeBrewfather(r)}>
-                <Download className="h-4 w-4 mr-1" />
-                <span className="text-xs">BF</span>
+              {/* Exportar Brewfather (JSON/BeerXML) */}
+              <Button variant="ghost" size="icon" className="inline-flex items-center justify-center gap-1" aria-label="Exportar Brewfather" title="Exportar Brewfather (JSON/BeerXML)" onClick={() => exportRecipeBrewfather(r)}>
+                <FileText className="h-4 w-4" />
+                <span className="text-[10px] font-semibold px-1 rounded bg-muted">BF</span>
               </Button>
               {/* Exportar PDF */}
               <Button variant="ghost" size="icon" aria-label="Exportar PDF" title="Exportar PDF" onClick={() => exportRecipePdf(r)}>
@@ -675,7 +676,7 @@ export default function RecipesPage() {
             <div key={r.id}>
               <div className="mb-2 flex items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <h2 className="text-lg font-semibold break-words">{r.name}</h2>
+                  <h2 className="text-lg font-semibold truncate">{r.name}</h2>
                   <p className="text-sm text-muted-foreground">
                     {style?.name ?? "Sem estilo"}
                     {isLibrary && libR.category && ` · ${libR.category}`}
