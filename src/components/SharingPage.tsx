@@ -26,6 +26,7 @@ import {
   Lock, Unlock, Share2, ExternalLink, Download, QrCode,
   ChevronDown, ChevronUp, MoreVertical, Plus, Loader2,
   AlertCircle, CheckCircle, Clock, User, FileText, Beaker,
+  Search,
 } from "lucide-react";
 import { apiClient, type ShareLink, type ShareType, type ShareStatus, type CreateShareLinkRequest, type ShareComment, type Recipe, type Batch } from "@/lib/api-client";
 import { useRecipes } from "@/lib/store";
