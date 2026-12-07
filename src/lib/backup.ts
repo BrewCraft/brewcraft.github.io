@@ -16,6 +16,7 @@ const SENSITIVE_BACKUP_FIELDS = new Set([
   "secret",
   "apiKey",
   "geminiApiKey",
+  "nvidiaApiKey",
   "password",
   "oauthToken",
   "refreshToken",
@@ -85,8 +86,8 @@ export function readBackupData(): BackupData {
 }
 export const makeBackup = () => {
   const currentSettings = readSettings();
-  // Regra de segurança/privacidade: geminiApiKey nunca deve constar no JSON exportado
-  const { geminiApiKey: _omittedKey, ...safeSettings } = currentSettings;
+  // Regra de segurança/privacidade: geminiApiKey e nvidiaApiKey nunca devem constar no JSON exportado
+  const { geminiApiKey: _omittedGeminiKey, nvidiaApiKey: _omittedNvidiaKey, ...safeSettings } = currentSettings;
   return {
     app: "brewcraft-web",
     version: 2,
@@ -121,13 +122,15 @@ export function restoreBackup(value: unknown): number {
     localStorage.setItem(key, JSON.stringify(sanitizeBackupRecord(data[name])));
   }
 
-  // Restaura configurações preservando integralmente a chave Gemini local do navegador
+  // Restaura configurações preservando integralmente as chaves de API locais do navegador
   if (input.settings && typeof input.settings === "object" && !Array.isArray(input.settings)) {
     const localSettings = readSettings();
-    const localApiKey = localSettings.geminiApiKey || "";
+    const localGeminiKey = localSettings.geminiApiKey || "";
+    const localNvidiaKey = localSettings.nvidiaApiKey || "";
     const normalized = normalizeSettings(input.settings);
-    // Preserva a chave local contra sobrescrita por chave de terceiros ou remoção acidental
-    normalized.geminiApiKey = localApiKey;
+    // Preserva as chaves locais contra sobrescrita por chaves de terceiros ou remoção acidental
+    normalized.geminiApiKey = localGeminiKey;
+    normalized.nvidiaApiKey = localNvidiaKey;
     saveSettings(normalized);
   }
 

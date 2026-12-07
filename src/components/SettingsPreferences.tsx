@@ -1,13 +1,15 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useState, useCallback } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Globe, Palette, Calculator, SlidersHorizontal, Ruler, Calendar, Beaker, Save, Package, Thermometer, FlaskConical } from "lucide-react";
+import { Globe, Palette, Calculator, SlidersHorizontal, Ruler, Calendar, Beaker, Save, Package, Thermometer, FlaskConical, Brain, Key, Sparkles, Loader2, CheckCircle, AlertCircle } from "lucide-react";
 import { useSettings } from "@/lib/settings";
-import { measurementOptions, type AppSettings } from "@/lib/settings-model";
+import { measurementOptions, type AppSettings, type AiProvider } from "@/lib/settings-model";
+import { NVIDIA_MODEL_LABELS, NVIDIA_KNOWN_MODELS, DEFAULT_NVIDIA_MODEL } from "@/lib/nvidia";
+import { useToast } from "@/hooks/use-toast";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return <section className="overflow-hidden rounded-md border border-border"><h2 className="border-b border-border bg-muted px-4 py-3 text-sm font-semibold">{title}</h2><div className="divide-y divide-border px-4">{children}</div></section>;
@@ -18,8 +20,41 @@ function Row({ label, description, icon: Icon = SlidersHorizontal, children }: {
 export default function SettingsPreferences() {
   const [s, save] = useSettings();
   const [dialog, setDialog] = useState<"mash" | "measurements" | null>(null);
+  const [testingProvider, setTestingProvider] = useState<"gemini" | "nvidia" | null>(null);
+  const { toast } = useToast();
   const isEnglish = s.language === "en-US";
   const t = (pt: string, en: string) => (isEnglish ? en : pt);
+
+  const testConnection = useCallback(async (provider: "gemini" | "nvidia") => {
+    setTestingProvider(provider);
+    try {
+      if (provider === "gemini") {
+        const { GeminiService } = await import("@/lib/gemini");
+        const key = s.geminiApiKey || import.meta.env.VITE_GEMINI_API_KEY || "";
+        if (!key) throw new Error("Chave da API não configurada.");
+        const gemini = new GeminiService(key);
+        await gemini.chat([{ role: "user", content: "Olá" }], undefined, new AbortController().signal);
+        toast({ title: "Conexão OK", description: "A chave da API Gemini está funcionando corretamente." });
+      } else {
+        const { NvidiaService } = await import("@/lib/nvidia");
+        const key = s.nvidiaApiKey;
+        if (!key) throw new Error("Chave da API NVIDIA não configurada.");
+        const nvidia = new NvidiaService(key, s.nvidiaModel || DEFAULT_NVIDIA_MODEL);
+        const result = await nvidia.testConnection();
+        if (result.ok) {
+          toast({ title: "Conexão OK", description: result.message });
+        } else {
+          throw new Error(result.message);
+        }
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Falha ao testar conexão";
+      toast({ title: "Erro na conexão", description: message, variant: "destructive" });
+    } finally {
+      setTestingProvider(null);
+    }
+  }, [s.geminiApiKey, s.nvidiaApiKey, s.nvidiaModel, toast]);
+
   const select = (key: keyof AppSettings, label: string, options: [string, string][]) => <Select value={String(s[key])} onValueChange={v => save({ [key]: v })}><SelectTrigger aria-label={label} className="w-40 max-w-full"><SelectValue /></SelectTrigger><SelectContent>{options.map(([v, text]) => <SelectItem key={v} value={v}>{text}</SelectItem>)}</SelectContent></Select>;
   const toggle = (key: keyof AppSettings, label: string) => <Switch aria-label={label} checked={s[key] === true} onCheckedChange={v => save({ [key]: v })} />;
   const segmented = (key: keyof AppSettings, label: string, options: [string, string][]) => <div className="flex flex-wrap gap-1" role="group" aria-label={label}>{options.map(([v, text]) => <Button key={v} size="sm" variant={s[key] === v ? "default" : "outline"} aria-pressed={s[key] === v} onClick={() => save({ [key]: v })}>{text}</Button>)}</div>;
@@ -52,6 +87,120 @@ export default function SettingsPreferences() {
         <Section title={t("Configuração do Lote", "Batch Setup")}><Row label={t("Valores adicionais medidos", "Additional measured values")} icon={Beaker}><Button variant="outline" size="sm" onClick={() => setDialog("measurements")}>{t("Configurar", "Configure")}</Button></Row></Section>
       </div>
       <div className="space-y-5">
+        <Section title={t("Provedor de IA", "AI Provider")}>
+          <Row label={t("Provedor", "Provider")} icon={Brain}>
+            <Select value={s.aiProvider} onValueChange={v => save({ aiProvider: v as AiProvider })}>
+              <SelectTrigger aria-label={t("Provedor de IA", "AI Provider")} className="w-40 max-w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="gemini">Gemini (Google)</SelectItem>
+                <SelectItem value="nvidia">NVIDIA NIM</SelectItem>
+              </SelectContent>
+            </Select>
+          </Row>
+          {s.aiProvider === "gemini" && (
+            <>
+              <Row label={t("Chave da API Gemini", "Gemini API Key")} description={t("Chave do Google AI Studio. A chave nunca sai do seu navegador.", "Google AI Studio key. The key never leaves your browser.")} icon={Key}>
+                <Input
+                  type="password"
+                  value={s.geminiApiKey}
+                  onChange={e => save({ geminiApiKey: e.target.value })}
+                  placeholder="AIza..."
+                  className="w-64 max-w-full pr-8"
+                />
+              </Row>
+              <Row label={t("Modelo Gemini", "Gemini Model")} icon={Brain}>
+                <Select value={s.geminiModel} onValueChange={v => save({ geminiModel: v })}>
+                  <SelectTrigger aria-label={t("Modelo Gemini", "Gemini Model")} className="w-48 max-w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="gemini-3.6-flash">Gemini 3.6 Flash</SelectItem>
+                    <SelectItem value="gemini-3.7-flash">Gemini 3.7 Flash</SelectItem>
+                    <SelectItem value="gemini-3.5-flash">Gemini 3.5 Flash</SelectItem>
+                    <SelectItem value="gemini-3.5-flash-lite">Gemini 3.5 Flash Lite</SelectItem>
+                    <SelectItem value="gemini-3.1-flash-lite">Gemini 3.1 Flash Lite</SelectItem>
+                    <SelectItem value="gemini-3.8-flash">Gemini 3.8 Flash</SelectItem>
+                    <SelectItem value="gemini-3.8-live">Gemini 3.8 Live</SelectItem>
+                    <SelectItem value="gemini-3.8-live-extended-thinking">Gemini 3.8 Live Extended Thinking</SelectItem>
+                  </SelectContent>
+                </Select>
+              </Row>
+              <Row label="" icon={Sparkles}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => testConnection("gemini")}
+                  disabled={!s.geminiApiKey || testingProvider === "gemini"}
+                  className="gap-2"
+                >
+                  {testingProvider === "gemini" ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      {t("Testando...", "Testing...")}
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="w-4 h-4" />
+                      {t("Testar conexão", "Test connection")}
+                    </>
+                  )}
+                </Button>
+                {testingProvider === "gemini" && <span className="text-xs text-muted-foreground">{t("Aguarde...", "Please wait...")}</span>}
+              </Row>
+            </>
+          )}
+          {s.aiProvider === "nvidia" && (
+            <>
+              <Row label={t("Chave da API NVIDIA", "NVIDIA API Key")} description={t("Chave da API NVIDIA NIM. A chave nunca sai do seu navegador.", "NVIDIA NIM API key. The key never leaves your browser.")} icon={Key}>
+                <Input
+                  type="password"
+                  value={s.nvidiaApiKey}
+                  onChange={e => save({ nvidiaApiKey: e.target.value })}
+                  placeholder="nvapi-..."
+                  className="w-64 max-w-full pr-8"
+                />
+              </Row>
+              <Row label={t("Modelo NVIDIA", "NVIDIA Model")} icon={Brain}>
+                <Select value={s.nvidiaModel || DEFAULT_NVIDIA_MODEL} onValueChange={v => save({ nvidiaModel: v })}>
+                  <SelectTrigger aria-label={t("Modelo NVIDIA", "NVIDIA Model")} className="w-56 max-w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {NVIDIA_KNOWN_MODELS.map((m) => (
+                      <SelectItem key={m} value={m}>
+                        {NVIDIA_MODEL_LABELS[m] || m}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Row>
+              <Row label="" icon={Sparkles}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => testConnection("nvidia")}
+                  disabled={!s.nvidiaApiKey || !s.nvidiaModel || testingProvider === "nvidia"}
+                  className="gap-2"
+                >
+                  {testingProvider === "nvidia" ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      {t("Testando...", "Testing...")}
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="w-4 h-4" />
+                      {t("Testar conexão", "Test connection")}
+                    </>
+                  )}
+                </Button>
+                {testingProvider === "nvidia" && <span className="text-xs text-muted-foreground">{t("Aguarde...", "Please wait...")}</span>}
+              </Row>
+            </>
+          )}
+        </Section>
         <Section title={t("Unidades", "Units")}>
           <div className="flex flex-wrap gap-2 py-3" role="group" aria-label={t("Sistema de unidades", "Unit system")}>{[["metric", t("Métrica", "Metric")], ["imperial", "Imperial"], ["us", "US"]].map(([id, text]) => <Button key={id} size="sm" variant="outline" onClick={() => preset(id as "metric" | "imperial" | "us")}>{text}</Button>)}</div>
           <Row label={t("Exibir Densidade", "Display gravity")} icon={Ruler}>{select("gravity", t("Exibir Densidade", "Display gravity"), [["sg", "SG (1.XXX)"], ["plato", "Plato (°P)"]])}</Row>

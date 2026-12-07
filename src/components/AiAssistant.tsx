@@ -37,6 +37,7 @@ import {
 } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { GeminiService, geminiLimiter, type Message, GEMINI_3_LIVE_MODELS, GEMINI_3_FALLBACK_MODELS, DEFAULT_GEMINI_3_MODEL, supportsImages } from "@/lib/gemini";
+import { NvidiaService, NVIDIA_MODEL_LABELS, NVIDIA_KNOWN_MODELS, DEFAULT_NVIDIA_MODEL, type NvidiaModelType } from "@/lib/nvidia";
 import { useGeminiLive } from "@/hooks/use-gemini-live";
 import { prepareCopilotTurn, proposeRecipeCreate, proposeRecipeUpdate, proposeInventoryAdd, applyProposal, executeCalculator, extractJsonObject, shouldAllowCopilotMutation, type Proposal } from "@/lib/ai-copilot";
 import { MarkdownContent } from "@/components/MarkdownContent";
@@ -59,6 +60,7 @@ import { read, useInventory, useRecipes, uid } from "@/lib/store";
 import { type Recipe, defaultEquipment, recipeStats, type InventoryItem, type HopUse } from "@/lib/recipe-calc";
 import { fmt } from "@/lib/store";
 import geminiLogo from "../../gemini-svg.svg";
+import nvidiaLogo from "../../nvidia-svg.svg";
 
 type AiAction = {
   action: "ADD_INVENTORY" | "CREATE_RECIPE" | "UPDATE_RECIPE" | "UPDATE_SETTING";
@@ -132,11 +134,6 @@ const parseAiAction = (content: string): AiAction | null => {
   return null;
 };
 
-const MODEL_OPTIONS = [
-  ...GEMINI_3_LIVE_MODELS,
-  ...GEMINI_3_FALLBACK_MODELS.filter(m => !(GEMINI_3_LIVE_MODELS as readonly string[]).includes(m)),
-] as const;
-
 const MODEL_LABELS: Record<string, string> = {
   "gemini-3.6-flash": "Gemini 3.6 Flash",
   "gemini-3.7-flash": "Gemini 3.7 Flash",
@@ -146,7 +143,13 @@ const MODEL_LABELS: Record<string, string> = {
   "gemini-3.8-flash": "Gemini 3.8 Flash",
   "gemini-3.8-live": "Gemini 3.8 Live",
   "gemini-3.8-live-extended-thinking": "Gemini 3.8 Live Extended Thinking",
+  ...NVIDIA_MODEL_LABELS,
 };
+
+const GEMINI_MODEL_OPTIONS = [
+  ...GEMINI_3_LIVE_MODELS,
+  ...GEMINI_3_FALLBACK_MODELS.filter(m => !(GEMINI_3_LIVE_MODELS as readonly string[]).includes(m)),
+] as const;
 
 let activeConversation: { messages: Message[]; chatId: string | null } = {
   messages: [],
@@ -361,7 +364,9 @@ const ApiKeySetupCard: React.FC<{
 const ModelSelector: React.FC<{
   model: string;
   onChange: (model: string) => void;
-}> = ({ model, onChange }) => {
+  provider: "gemini" | "nvidia";
+}> = ({ model, onChange, provider }) => {
+  const options = provider === "gemini" ? GEMINI_MODEL_OPTIONS : NVIDIA_KNOWN_MODELS;
   return (
     <div className="flex items-center gap-1.5">
       <Select value={model} onValueChange={onChange}>
@@ -372,7 +377,7 @@ const ModelSelector: React.FC<{
           </div>
         </SelectTrigger>
         <SelectContent align="end" className="max-h-72">
-          {MODEL_OPTIONS.map((m) => (
+          {options.map((m) => (
             <SelectItem key={m} value={m} className="text-xs py-2 cursor-pointer">
               <div className="flex items-center gap-2">
                 <Brain className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
@@ -388,11 +393,14 @@ const ModelSelector: React.FC<{
 
 const KeyManagementButton: React.FC<{
   apiKey: string;
+  provider: "gemini" | "nvidia";
   onChangeKey: () => void;
   onTestKey: () => Promise<void>;
   testing: boolean;
   showKeySetup: boolean;
-}> = ({ apiKey, onChangeKey, onTestKey, testing, showKeySetup }) => {
+}> = ({ apiKey, provider, onChangeKey, onTestKey, testing, showKeySetup }) => {
+  const providerLabel = provider === "gemini" ? "Gemini" : "NVIDIA";
+  const providerIcon = provider === "gemini" ? geminiLogo : nvidiaLogo;
   return (
     <TooltipProvider>
       <Tooltip>
@@ -402,14 +410,14 @@ const KeyManagementButton: React.FC<{
             size="sm"
             onClick={onChangeKey}
             className="gap-2 transition-all hover:shadow-lg hover:shadow-primary/10"
-            aria-label="Gerenciar chave da API"
+            aria-label={`Gerenciar chave da API ${providerLabel}`}
           >
             <Key className="w-4 h-4" />
-            <span>Chave API</span>
+            <span>Chave API {providerLabel}</span>
           </Button>
         </TooltipTrigger>
         <TooltipContent side="bottom" align="center">
-          <p className="text-xs">Gerenciar chave da API</p>
+          <p className="text-xs">Gerenciar chave da API {providerLabel}</p>
         </TooltipContent>
       </Tooltip>
     </TooltipProvider>
@@ -437,6 +445,7 @@ export default function AiAssistant() {
   const [proposalError, setProposalError] = useState<string | null>(null);
   const [showKeyTutorial, setShowKeyTutorial] = useState(false);
   const [testingKey, setTestingKey] = useState(false);
+  const [showProviderSelector, setShowProviderSelector] = useState(false);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -449,11 +458,16 @@ export default function AiAssistant() {
   const [inventory, setInventory] = useInventory();
   const [settings, saveSettingsHook] = useSettings();
 
-  const apiKey = settings.geminiApiKey || import.meta.env.VITE_GEMINI_API_KEY || "";
-  const selectedModel = settings.geminiModel || DEFAULT_GEMINI_3_MODEL;
+  const aiProvider = settings.aiProvider || "gemini";
+  const apiKey = aiProvider === "gemini"
+    ? (settings.geminiApiKey || import.meta.env.VITE_GEMINI_API_KEY || "")
+    : settings.nvidiaApiKey;
+  const selectedModel = aiProvider === "gemini"
+    ? (settings.geminiModel || DEFAULT_GEMINI_3_MODEL)
+    : (settings.nvidiaModel || DEFAULT_NVIDIA_MODEL);
 
   const live = useGeminiLive({
-    apiKey: apiKey || "",
+    apiKey: aiProvider === "gemini" ? (apiKey || "") : "",
     model: liveModel,
     onResponse: (text) => {},
     onError: (err) => {
@@ -621,18 +635,34 @@ export default function AiAssistant() {
   };
 
   const handleSaveKey = useCallback((key: string) => {
-    saveSettingsHook({ geminiApiKey: key });
+    if (aiProvider === "gemini") {
+      saveSettingsHook({ geminiApiKey: key });
+    } else {
+      saveSettingsHook({ nvidiaApiKey: key });
+    }
     toast({ title: "Chave salva", description: "Sua chave da API foi salva e sincronizada." });
-  }, [saveSettingsHook, toast]);
+  }, [saveSettingsHook, toast, aiProvider]);
 
   const handleTestKey = useCallback(async (key?: string) => {
     const keyToTest = key || apiKey;
     if (!keyToTest) return;
     setTestingKey(true);
     try {
-      const gemini = new GeminiService(keyToTest);
-      await gemini.chat([{ role: "user", content: "Olá" }], undefined, new AbortController().signal);
-      toast({ title: "Conexão OK", description: "A chave da API está funcionando corretamente." });
+      if (aiProvider === "gemini") {
+        const { GeminiService } = await import("@/lib/gemini");
+        const gemini = new GeminiService(keyToTest);
+        await gemini.chat([{ role: "user", content: "Olá" }], undefined, new AbortController().signal);
+        toast({ title: "Conexão OK", description: "A chave da API está funcionando corretamente." });
+      } else {
+        const { NvidiaService } = await import("@/lib/nvidia");
+        const nvidia = new NvidiaService(keyToTest, selectedModel);
+        const result = await nvidia.testConnection();
+        if (result.ok) {
+          toast({ title: "Conexão OK", description: result.message });
+        } else {
+          throw new Error(result.message);
+        }
+      }
     } catch (error) {
       const message = error instanceof Error ? error.message : "Falha ao testar chave";
       toast({ title: "Erro na conexão", description: message, variant: "destructive" });
@@ -640,7 +670,7 @@ export default function AiAssistant() {
     } finally {
       setTestingKey(false);
     }
-  }, [apiKey, toast]);
+  }, [apiKey, selectedModel, aiProvider, toast]);
 
   const handleChangeKey = useCallback(() => {
     setShowKeyTutorial(true);
@@ -659,13 +689,13 @@ export default function AiAssistant() {
     if (!apiKey) {
       toast({
         title: "API Key não configurada",
-        description: "Insira sua chave da API no painel acima para usar o assistente.",
+        description: `Insira sua chave da API ${aiProvider === "gemini" ? "Gemini" : "NVIDIA"} no painel acima para usar o assistente.`,
         variant: "destructive",
       });
       return;
     }
 
-    if (selectedImage && !supportsImages(selectedModel)) {
+    if (selectedImage && aiProvider === "gemini" && !supportsImages(selectedModel)) {
       toast({
         title: "Imagem ignorada",
         description: `O modelo ${selectedModel} não suporta imagens. Selecione um modelo multimodal (gemini-3.6-flash, gemini-3.5-flash, gemini-3.7-flash, gemini-3.8-flash ou gemini-3.8-live) para enviar imagens.`,
@@ -711,47 +741,95 @@ export default function AiAssistant() {
     setActualModelUsed(null);
 
     try {
-      const gemini = new GeminiService(apiKey, selectedModel);
-
-      const turnPlan = prepareCopilotTurn(
-        currentText,
-        messages,
-        {
-          getRecipes: () => recipes,
-          getInventory: () => inventory,
-          getSettings: () => readSettings(),
-        },
-        { hasImage: Boolean(currentImage), currentUserMessage: userMessage },
-      );
-
-      const streamResult = await gemini.chatStream(
-        turnPlan.messagesForModel,
-        turnPlan.context,
-        nextAbortController.signal,
-      );
+      let streamResult: { stream: AsyncGenerator<{ text: string }, { modelUsed: string; isFallback: boolean }>; modelUsed: string; isFallback: boolean } | { text: string; modelUsed: string; isFallback: boolean };
       let streamedText = "";
 
-      setActualModelUsed(streamResult.modelUsed);
-      setFallbackOccurred(streamResult.isFallback);
+      if (aiProvider === "gemini") {
+        const { GeminiService } = await import("@/lib/gemini");
+        const gemini = new GeminiService(apiKey, selectedModel);
 
-      for await (const chunk of streamResult.stream) {
-        const chunkText = chunk.text;
-        if (!chunkText) continue;
+        const turnPlan = prepareCopilotTurn(
+          currentText,
+          messages,
+          {
+            getRecipes: () => recipes,
+            getInventory: () => inventory,
+            getSettings: () => readSettings(),
+          },
+          { hasImage: Boolean(currentImage), currentUserMessage: userMessage },
+        );
 
-        streamedText += chunkText;
+        streamResult = await gemini.chatStream(
+          turnPlan.messagesForModel,
+          turnPlan.context,
+          nextAbortController.signal,
+        );
 
-        setMessages((prev) => {
-          const next = [...prev];
-          const lastIndex = next.length - 1;
-          if (next[lastIndex]?.role !== "model") return prev;
+        setActualModelUsed(streamResult.modelUsed);
+        setFallbackOccurred(streamResult.isFallback);
 
-          next[lastIndex] = {
-            ...next[lastIndex],
-            content: streamedText,
-          };
+        for await (const chunk of streamResult.stream) {
+          const chunkText = chunk.text;
+          if (!chunkText) continue;
 
-          return next;
-        });
+          streamedText += chunkText;
+
+          setMessages((prev) => {
+            const next = [...prev];
+            const lastIndex = next.length - 1;
+            if (next[lastIndex]?.role !== "model") return prev;
+
+            next[lastIndex] = {
+              ...next[lastIndex],
+              content: streamedText,
+            };
+
+            return next;
+          });
+        }
+      } else {
+        const { NvidiaService } = await import("@/lib/nvidia");
+        const nvidia = new NvidiaService(apiKey, selectedModel);
+
+        const turnPlan = prepareCopilotTurn(
+          currentText,
+          messages,
+          {
+            getRecipes: () => recipes,
+            getInventory: () => inventory,
+            getSettings: () => readSettings(),
+          },
+          { hasImage: Boolean(currentImage), currentUserMessage: userMessage },
+        );
+
+        streamResult = await nvidia.chatStream(
+          turnPlan.messagesForModel,
+          turnPlan.context,
+          nextAbortController.signal,
+        );
+
+        setActualModelUsed(streamResult.modelUsed);
+        setFallbackOccurred(streamResult.isFallback);
+
+        for await (const chunk of streamResult.stream) {
+          const chunkText = chunk.text;
+          if (!chunkText) continue;
+
+          streamedText += chunkText;
+
+          setMessages((prev) => {
+            const next = [...prev];
+            const lastIndex = next.length - 1;
+            if (next[lastIndex]?.role !== "model") return prev;
+
+            next[lastIndex] = {
+              ...next[lastIndex],
+              content: streamedText,
+            };
+
+            return next;
+          });
+        }
       }
 
       const finalText = streamedText.trim();
@@ -1090,26 +1168,37 @@ export default function AiAssistant() {
 
       <div className="mb-4 flex w-full flex-col flex-wrap items-start justify-between gap-4 md:flex-row md:items-center">
         <div className="flex w-full flex-row flex-wrap items-center gap-2 md:w-auto">
-          <img src={geminiLogo} alt="Assistente IA" className="w-16 h-16 object-contain" />
+          <img src={aiProvider === "gemini" ? geminiLogo : nvidiaLogo} alt="Assistente IA" className="w-16 h-16 object-contain" />
           <div>
             <h1 className="text-2xl font-bold">Assistente IA</h1>
-            {fallbackOccurred && (
-              <div className="mt-1">
+            <div className="flex items-center gap-2 mt-1">
+              <Select value={aiProvider} onValueChange={v => saveSettingsHook({ aiProvider: v as "gemini" | "nvidia" })} className="w-36">
+                <SelectTrigger className="h-8 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="gemini">Gemini (Google)</SelectItem>
+                  <SelectItem value="nvidia">NVIDIA NIM</SelectItem>
+                </SelectContent>
+              </Select>
+              {fallbackOccurred && (
                 <Badge variant="outline" className="text-[10px] py-0 h-5 border-amber-500 text-amber-600 bg-amber-50">
                   Fallback Ativo
                 </Badge>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         </div>
         <div className="flex w-full flex-row flex-wrap gap-2 md:w-auto">
           <ModelSelector
             model={selectedModel}
-            onChange={(m) => saveSettingsHook({ geminiModel: m })}
+            onChange={(m) => saveSettingsHook(aiProvider === "gemini" ? { geminiModel: m } : { nvidiaModel: m })}
+            provider={aiProvider}
           />
           {apiKey && (
             <KeyManagementButton
               apiKey={apiKey}
+              provider={aiProvider}
               onChangeKey={handleChangeKey}
               onTestKey={handleTestKey}
               testing={testingKey}
@@ -1229,30 +1318,30 @@ export default function AiAssistant() {
               </Badge>
             )}
           </div>
-          <ScrollArea className="flex-1 min-h-0 p-4" ref={scrollRef}>
-            {messages.length === 0 ? (
-              <div className="flex flex-col items-center justify-center h-full text-center space-y-4 pt-12">
-                <img src={geminiLogo} alt="Assistente IA" className="w-20 h-20 object-contain opacity-20" />
-                <div>
-                  <p className="text-xl font-medium text-muted-foreground">Como posso ajudar na sua brassagem hoje?</p>
-                  <p className="text-sm text-muted-foreground max-w-xs mx-auto">
-                    Você pode pedir receitas, tirar dúvidas técnicas ou analisar problemas na sua cerveja.
-                  </p>
-                </div>
-              </div>
-            ) : (
-              <div className="space-y-4">
-                {messages.map((m, i) => {
-                  const action = m.role === "model" ? parseAiAction(m.content) : null;
-                  const recipePreview = !action && m.role === "model" ? parseRecipeMarkdown(m.content) : null;
-                  const displayContent = action ? action.message : recipePreview?.explanation || m.content;
+           <ScrollArea className="flex-1 min-h-0 p-4" ref={scrollRef}>
+             {messages.length === 0 ? (
+               <div className="flex flex-col items-center justify-center h-full text-center space-y-4 pt-12">
+                 <img src={aiProvider === "gemini" ? geminiLogo : nvidiaLogo} alt="Assistente IA" className="w-20 h-20 object-contain opacity-20" />
+                 <div>
+                   <p className="text-xl font-medium text-muted-foreground">Como posso ajudar na sua brassagem hoje?</p>
+                   <p className="text-sm text-muted-foreground max-w-xs mx-auto">
+                     Você pode pedir receitas, tirar dúvidas técnicas ou analisar problemas na sua cerveja.
+                   </p>
+                 </div>
+               </div>
+             ) : (
+               <div className="space-y-4">
+                 {messages.map((m, i) => {
+                   const action = m.role === "model" ? parseAiAction(m.content) : null;
+                   const recipePreview = !action && m.role === "model" ? parseRecipeMarkdown(m.content) : null;
+                   const displayContent = action ? action.message : recipePreview?.explanation || m.content;
 
-                  return (
-                    <div key={i} className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}>
-                      <div className={`flex gap-3 max-w-[85%] ${m.role === "user" ? "flex-row-reverse" : "flex-row"}`}>
-                        <div className={`mt-1 p-2 rounded-full h-fit ${m.role === "user" ? "bg-primary text-primary-foreground" : "bg-muted"}`}>
-                          {m.role === "user" ? <User className="w-4 h-4" /> : <img src={geminiLogo} alt="Assistente IA" className="w-10 h-10 object-contain" />}
-                        </div>
+                   return (
+                     <div key={i} className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}>
+                       <div className={`flex gap-3 max-w-[85%] ${m.role === "user" ? "flex-row-reverse" : "flex-row"}`}>
+                         <div className={`mt-1 p-2 rounded-full h-fit ${m.role === "user" ? "bg-primary text-primary-foreground" : "bg-muted"}`}>
+                           {m.role === "user" ? <User className="w-4 h-4" /> : <img src={aiProvider === "gemini" ? geminiLogo : nvidiaLogo} alt="Assistente IA" className="w-10 h-10 object-contain" />}
+                         </div>
                         <div className="space-y-2">
                           <div className={`p-3 rounded-2xl ${
                             m.role === "user"
@@ -1300,14 +1389,14 @@ export default function AiAssistant() {
                     </div>
                   );
                 })}
-                {isLoading && (
-                  <div className="flex justify-start">
-                    <div className="flex gap-3 max-w-[85%]">
-                      <div className="mt-1 p-2 rounded-full bg-muted h-fit">
-                        <img src={geminiLogo} alt="Assistente IA" className="w-10 h-10 object-contain" />
-                      </div>
-                      <div className="bg-white dark:bg-slate-800 border rounded-2xl rounded-tl-none p-4 shadow-sm">
-                        <Loader2 className="w-5 h-5 animate-spin text-primary" />
+                 {isLoading && (
+                   <div className="flex justify-start">
+                     <div className="flex gap-3 max-w-[85%]">
+                       <div className="mt-1 p-2 rounded-full bg-muted h-fit">
+                         <img src={aiProvider === "gemini" ? geminiLogo : nvidiaLogo} alt="Assistente IA" className="w-10 h-10 object-contain" />
+                       </div>
+                       <div className="bg-white dark:bg-slate-800 border rounded-2xl rounded-tl-none p-4 shadow-sm">
+                         <Loader2 className="w-5 h-5 animate-spin text-primary" />
                       </div>
                     </div>
                   </div>

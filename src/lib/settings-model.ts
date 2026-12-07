@@ -1,5 +1,7 @@
 import { convertUnit, sgToPlato, platoToSg } from "./brewing";
 
+export type AiProvider = "gemini" | "nvidia";
+
 export interface AppSettings {
   language: "pt-BR" | "en-US" | "es-ES" | "fr-FR" | "de-DE";
   theme: "light" | "dark" | "system";
@@ -33,7 +35,14 @@ export interface AppSettings {
   additionalMeasurements: string[];
   geminiApiKey: string;
   geminiModel: string;
+  nvidiaApiKey: string;
+  nvidiaModel: string;
+  aiProvider: AiProvider;
   apiJwtToken?: string;
+  // Sincronização segura
+  syncPasswordHash?: string; // Hash da senha de sincronização (para verificação local)
+  syncSalt?: string; // Salt para derivação da chave de criptografia
+  syncUnlockedUntil?: number; // Timestamp até quando o desbloqueio local é válido
 }
 
 export const defaultSettings: AppSettings = {
@@ -45,6 +54,9 @@ export const defaultSettings: AppSettings = {
   mashAdjustment: 1, additionalMeasurements: [],
   geminiApiKey: "",
   geminiModel: "gemini-3.6-flash",
+  nvidiaApiKey: "",
+  nvidiaModel: "nvidia/nemotron-3-ultra",
+  aiProvider: "gemini",
 };
 export const measurementOptions = [
   { id: "preBoilSg", label: "Densidade pré-fervura", unit: "SG" },
@@ -62,6 +74,7 @@ export function normalizeSettings(value: unknown): AppSettings {
   const choices: Partial<Record<keyof AppSettings, readonly string[]>> = {
     language: ["pt-BR", "en-US", "es-ES", "fr-FR", "de-DE"],
     theme: ["light", "dark", "system"], abvFormula: ["standard", "alternative"], fgFormula: ["normal", "mash"], ibuFormula: ["tinseth", "rager"], gravity: ["sg", "plato"], sgFormat: ["decimal", "points"], color: ["srm", "ebc"], grainColor: ["lovibond", "srm", "ebc"], temperature: ["°C", "°F"], volume: ["L", "gal (US)", "gal (UK)"], weight: ["kg", "lb"], hopWeight: ["g", "oz"], carbonation: ["vol", "g/L"], pressure: ["bar", "psi", "kPa"], altitude: ["m", "ft"], diastatic: ["lintner", "wk"], dateFormat: ["auto", "dmy", "mdy", "iso"], timeFormat: ["auto", "12", "24"],
+    aiProvider: ["gemini", "nvidia"],
   };
   for (const key of Object.keys(out) as (keyof AppSettings)[]) {
     const v = input[key];

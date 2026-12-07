@@ -1,0 +1,294 @@
+import { type Message } from "./gemini";
+
+export const NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1";
+
+export const DEFAULT_NVIDIA_MODEL = "";
+
+export const NVIDIA_MODEL_LABELS: Record<string, string> = {
+  "meta/llama-3.1-70b-instruct": "Llama 3.1 70B Instruct",
+  "meta/llama-3.1-8b-instruct": "Llama 3.1 8B Instruct",
+  "meta/llama-3.3-70b-instruct": "Llama 3.3 70B Instruct",
+  "nvidia/nemotron-3-ultra": "Nemotron 3 Ultra",
+  "nvidia/nemotron-3-8b": "Nemotron 3 8B",
+  "mistralai/mistral-large": "Mistral Large",
+  "mistralai/mixtral-8x22b-instruct": "Mixtral 8x22B Instruct",
+  "google/gemma-2-9b-it": "Gemma 2 9B IT",
+  "google/gemma-2-27b-it": "Gemma 2 27B IT",
+};
+
+export const NVIDIA_KNOWN_MODELS = Object.keys(NVIDIA_MODEL_LABELS) as (keyof typeof NVIDIA_MODEL_LABELS)[];
+
+export type NvidiaModelType = typeof NVIDIA_KNOWN_MODELS[number];
+
+export type NvidiaModelType = typeof NVIDIA_KNOWN_MODELS[number];
+
+export const isKnownNvidiaModel = (modelName: string): boolean => {
+  return NVIDIA_KNOWN_MODELS.includes(modelName as NvidiaModelType);
+};
+
+export interface NvidiaError extends Error {
+  status?: number;
+  statusCode?: number;
+  classification?: "AUTH_INVALID" | "RATE_LIMIT" | "MODEL_NOT_FOUND" | "SERVICE_OVERLOAD" | "OTHER";
+}
+
+export interface ChatResponse {
+  text: string;
+  modelUsed: string;
+  isFallback: boolean;
+}
+
+export class NvidiaService {
+  private apiKey: string;
+  private modelName: string;
+  private abortController: AbortController | null = null;
+
+  constructor(apiKey: string, modelName: string = DEFAULT_NVIDIA_MODEL) {
+    this.apiKey = apiKey;
+    this.modelName = modelName;
+  }
+
+  setAbortController(controller: AbortController) {
+    this.abortController = controller;
+  }
+
+  abort() {
+    this.abortController?.abort();
+  }
+
+  private getHeaders(): Record<string, string> {
+    return {
+      "Authorization": `Bearer ${this.apiKey}`,
+      "Content-Type": "application/json",
+    };
+  }
+
+  private buildMessages(messages: Message[], context?: unknown): Array<{ role: string; content: string }> {
+    return messages.map((message, index) => {
+      const isLastMessage = index === messages.length - 1;
+      let text = message.content ?? "";
+      
+      if (isLastMessage && context !== undefined && context !== null && message.role === "user") {
+        text += `\n\nContexto do BrewCraft: ${JSON.stringify(context)}`;
+      }
+
+      // NVIDIA NIM uses OpenAI-compatible format: system, user, assistant
+      const role = message.role === "system" ? "system" : message.role === "model" ? "assistant" : "user";
+      
+      return { role, content: text };
+    });
+  }
+
+  private classifyError(error: unknown): NvidiaError["classification"] {
+    const err = error as { message?: string; status?: number; statusCode?: number };
+    const message = (err.message || "").toUpperCase();
+    const status = err.status || err.statusCode;
+
+    if (status === 401 || status === 403 || message.includes("UNAUTHORIZED") || message.includes("INVALID_API_KEY")) {
+      return "AUTH_INVALID";
+    }
+
+    if (status === 404 || message.includes("MODEL_NOT_FOUND") || message.includes("NOT_FOUND")) {
+      return "MODEL_NOT_FOUND";
+    }
+
+    if (status === 429 || message.includes("RATE_LIMIT") || message.includes("QUOTA")) {
+      return "RATE_LIMIT";
+    }
+
+    if (status >= 500 || message.includes("OVERLOADED") || message.includes("SERVICE_UNAVAILABLE") || message.includes("BUSY")) {
+      return "SERVICE_OVERLOAD";
+    }
+
+    return "OTHER";
+  }
+
+  async chat(messages: Message[], context?: unknown, signal?: AbortSignal): Promise<ChatResponse> {
+    if (!this.modelName) {
+      throw new Error("Nenhum modelo NVIDIA selecionado. Configure um modelo nas configurações.");
+    }
+
+    if (!this.apiKey) {
+      throw new Error("Chave da API NVIDIA não configurada.");
+    }
+
+    const payload = {
+      model: this.modelName,
+      messages: this.buildMessages(messages, context),
+      temperature: 0.7,
+      max_tokens: 4096,
+      stream: false,
+    };
+
+    try {
+      const response = await fetch(`${NVIDIA_BASE_URL}/chat/completions`, {
+        method: "POST",
+        headers: this.getHeaders(),
+        body: JSON.stringify(payload),
+        signal: signal ?? this.abortController?.signal,
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+        const error: NvidiaError = new Error(
+          errorData.error?.message || `Erro HTTP ${response.status}: ${response.statusText}`
+        );
+        error.status = response.status;
+        error.statusCode = response.status;
+        error.classification = this.classifyError(error);
+        throw error;
+      }
+
+      const data = await response.json();
+      const text = data.choices?.[0]?.message?.content?.trim() || "";
+      
+      return {
+        text,
+        modelUsed: this.modelName,
+        isFallback: false,
+      };
+    } catch (error) {
+      const err = error as Error;
+      if (err.name === "AbortError" || err.message.includes("aborted")) {
+        return { text: "", modelUsed: this.modelName, isFallback: false };
+      }
+      throw error;
+    }
+  }
+
+  async *chatStream(messages: Message[], context?: unknown, signal?: AbortSignal): AsyncGenerator<{ text: string }, { modelUsed: string; isFallback: boolean }> {
+    if (!this.modelName) {
+      throw new Error("Nenhum modelo NVIDIA selecionado. Configure um modelo nas configurações.");
+    }
+
+    if (!this.apiKey) {
+      throw new Error("Chave da API NVIDIA não configurada.");
+    }
+
+    const payload = {
+      model: this.modelName,
+      messages: this.buildMessages(messages, context),
+      temperature: 0.7,
+      max_tokens: 4096,
+      stream: true,
+    };
+
+    try {
+      const response = await fetch(`${NVIDIA_BASE_URL}/chat/completions`, {
+        method: "POST",
+        headers: this.getHeaders(),
+        body: JSON.stringify(payload),
+        signal: signal ?? this.abortController?.signal,
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+        const error: NvidiaError = new Error(
+          errorData.error?.message || `Erro HTTP ${response.status}: ${response.statusText}`
+        );
+        error.status = response.status;
+        error.statusCode = response.status;
+        error.classification = this.classifyError(error);
+        throw error;
+      }
+
+      const reader = response.body?.getReader();
+      if (!reader) {
+        throw new Error("Não foi possível ler o stream de resposta.");
+      }
+
+      const decoder = new TextDecoder();
+      let buffer = "";
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+        
+        const lines = buffer.split("\n");
+        buffer = lines.pop() || "";
+
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed || !trimmed.startsWith("data: ")) continue;
+          
+          const dataStr = trimmed.slice(6).trim();
+          if (dataStr === "[DONE]") {
+            return { modelUsed: this.modelName, isFallback: false };
+          }
+
+          try {
+            const parsed = JSON.parse(dataStr);
+            const chunkText = parsed.choices?.[0]?.delta?.content || "";
+            if (chunkText) {
+              yield { text: chunkText };
+            }
+          } catch {
+            // Ignore parsing errors for incomplete chunks
+          }
+        }
+      }
+
+      return { modelUsed: this.modelName, isFallback: false };
+    } catch (error) {
+      const err = error as Error;
+      if (err.name === "AbortError" || err.message.includes("aborted")) {
+        return { modelUsed: this.modelName, isFallback: false };
+      }
+      throw error;
+    }
+  }
+
+  async testConnection(): Promise<{ ok: boolean; message: string }> {
+    if (!this.apiKey) {
+      return { ok: false, message: "Chave da API não configurada." };
+    }
+
+    if (!this.modelName) {
+      return { ok: false, message: "Nenhum modelo selecionado." };
+    }
+
+    try {
+      const result = await this.chat([
+        { role: "user", content: "Olá" }
+      ]);
+      return { ok: true, message: "Conexão OK" };
+    } catch (error) {
+      const err = error as NvidiaError;
+      const classification = err.classification || this.classifyError(err);
+      
+      switch (classification) {
+        case "AUTH_INVALID":
+          return { ok: false, message: "Chave da API NVIDIA inválida ou sem autorização." };
+        case "MODEL_NOT_FOUND":
+          return { ok: false, message: `Modelo "${this.modelName}" não encontrado ou não disponível.` };
+        case "RATE_LIMIT":
+          return { ok: false, message: "Limite de requisições excedido. Aguarde e tente novamente." };
+        case "SERVICE_OVERLOAD":
+          return { ok: false, message: "Serviço NVIDIA temporariamente indisponível." };
+        default:
+          return { ok: false, message: err.message || "Falha ao testar conexão." };
+      }
+    }
+  }
+
+  static async fetchModels(apiKey: string): Promise<string[]> {
+    if (!apiKey) return [];
+    
+    try {
+      const response = await fetch(`${NVIDIA_BASE_URL}/models`, {
+        headers: {
+          "Authorization": `Bearer ${apiKey}`,
+        },
+      });
+      
+      if (!response.ok) return [];
+      
+      const data = await response.json();
+      return data.data?.map((m: { id?: unknown }) => m.id).filter((id: unknown): id is string => typeof id === "string") || [];
+    } catch {
+      return [];
+    }
+  }
+}

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { readSettings } from "./settings";
+import { readSettings, saveSettings } from "./settings";
 import { CALCULATOR_FAVORITES_KEY, readBackupData, restoreBackup, storageKeys } from "./backup";
 import {
   clearPendingCloudPush,
@@ -11,6 +11,27 @@ import {
   runWithoutCloudPush,
   setLocalSyncedTimestamp,
 } from "./sync-signal";
+import {
+  decryptSyncData,
+  encryptSyncData,
+  encryptSyncDataWithCachedKey,
+  hashSyncPassword,
+  verifySyncPassword,
+  isSyncUnlocked,
+  setSyncUnlocked,
+  revokeSyncUnlocked,
+  deriveAndCacheKey,
+  clearSyncKeyCache,
+  hasSyncKeyCache,
+} from "./sync-crypto";
+
+// Tipos para chaves de IA criptografadas
+type EncryptedAiKeys = {
+  ciphertext: string;
+  iv: string;
+  salt: string;
+  passwordHash: string;
+};
 
 export type CloudProvider = "dropbox" | "google-drive" | "onedrive";
 export type CloudSyncPhase = "idle" | "syncing" | "synced" | "offline" | "error";
@@ -344,12 +365,119 @@ export function saveCloudSyncConfig(patch: Partial<CloudSyncConfig>) {
   return readCloudSyncConfig(provider);
 }
 
+/** Configura a senha de sincronização e criptografa as chaves atuais */
+export async function setupSyncPassword(password: string): Promise<{ ok: boolean; message: string }> {
+  try {
+    const settings = readSettings();
+
+    // Verifica se já existe uma senha diferente
+    if (settings.syncSalt && settings.syncPasswordHash) {
+      const salt = fromBase64Url(settings.syncSalt);
+      const matches = await verifySyncPassword(password, settings.syncPasswordHash, settings.syncSalt);
+      if (!matches) {
+        return { ok: false, message: "A senha não confere com a senha de sincronização atual." };
+      }
+      // Senha correta - apenas atualiza o desbloqueio local
+      setSyncUnlocked(settings);
+      saveSettings({ syncUnlockedUntil: settings.syncUnlockedUntil });
+
+      // Deriva e armazena a chave em cache para uploads automáticos
+      await deriveAndCacheKey(password, salt, settings.syncUnlockedUntil);
+
+      return { ok: true, message: "Senha de sincronização confirmada. Desbloqueio local ativado. Uploads automáticos serão criptografados." };
+    }
+
+    // Nova senha de sincronização
+    const salt = generateSalt();
+    const passwordHash = await hashSyncPassword(password, salt);
+
+    // Criptografa as chaves atuais
+    const aiKeys = {
+      geminiApiKey: settings.geminiApiKey || "",
+      nvidiaApiKey: settings.nvidiaApiKey || "",
+    };
+
+    const encrypted = await encryptSyncData(aiKeys, password);
+
+    const unlockUntil = Date.now() + 30 * 24 * 60 * 60 * 1000; // 30 dias
+
+    // Salva configurações de sync (sem as chaves em texto puro)
+    saveSettings({
+      syncSalt: toBase64Url(salt),
+      syncPasswordHash: passwordHash,
+      syncUnlockedUntil: unlockUntil,
+    });
+
+    // Deriva e armazena a chave em cache para uploads automáticos
+    await deriveAndCacheKey(password, salt, unlockUntil);
+
+    return { ok: true, message: "Senha de sincronização criada com sucesso. Chaves criptografadas para a nuvem. Uploads automáticos serão criptografados." };
+  } catch (error) {
+    return { ok: false, message: error instanceof Error ? error.message : "Falha ao configurar senha de sincronização." };
+  }
+}
+
+/** Verifica a senha de sincronização e desbloqueia localmente */
+export async function verifyAndUnlockSync(password: string): Promise<{ ok: boolean; message: string }> {
+  try {
+    const settings = readSettings();
+
+    if (!settings.syncSalt || !settings.syncPasswordHash) {
+      return { ok: false, message: "Nenhuma senha de sincronização configurada." };
+    }
+
+    const matches = await verifySyncPassword(password, settings.syncPasswordHash, settings.syncSalt);
+    if (!matches) {
+      return { ok: false, message: "Senha de sincronização incorreta." };
+    }
+
+    setSyncUnlocked(settings);
+    saveSettings({ syncUnlockedUntil: settings.syncUnlockedUntil });
+
+    // Deriva e armazena a chave em cache para uploads automáticos criptografados
+    const salt = fromBase64Url(settings.syncSalt);
+    await deriveAndCacheKey(password, salt, settings.syncUnlockedUntil);
+
+    return { ok: true, message: "Senha verificada. Desbloqueio local ativado por 30 dias. Uploads automáticos serão criptografados." };
+  } catch (error) {
+    return { ok: false, message: error instanceof Error ? error.message : "Falha ao verificar senha." };
+  }
+}
+
+/** Revoga o desbloqueio local (requer senha na próxima vez) */
+export function lockSync(): void {
+  const settings = readSettings();
+  revokeSyncUnlocked(settings);
+  saveSettings({ syncUnlockedUntil: undefined });
+  clearSyncKeyCache(); // Limpa a chave em cache
+}
+
+/** Verifica se há senha de sincronização configurada */
+export function hasSyncPassword(): boolean {
+  const settings = readSettings();
+  return Boolean(settings.syncSalt && settings.syncPasswordHash);
+}
+
+/** Verifica se o sync está desbloqueado localmente */
+export function isSyncCurrentlyUnlocked(): boolean {
+  const settings = readSettings();
+  return isSyncUnlocked(settings);
+}
+
 export function makeCloudPayload() {
   const now = new Date().toISOString();
   const localUpdatedAt = getLocalUpdatedAt() ?? now;
   const data = readBackupData() as unknown as Record<string, unknown[]>;
   const settings = readSettings();
-  const { geminiApiKey: _omitKey, ...safeSettings } = settings;
+
+  // Separar chaves de IA para criptografia
+  const aiKeys = {
+    geminiApiKey: settings.geminiApiKey || "",
+    nvidiaApiKey: settings.nvidiaApiKey || "",
+  };
+
+  // Settings seguras (sem chaves de API em texto puro)
+  const { geminiApiKey: _omitGemini, nvidiaApiKey: _omitNvidia, ...safeSettings } = settings;
 
   let calculatorFavorites: string[] = [];
   try {
@@ -368,13 +496,147 @@ export function makeCloudPayload() {
   return {
     app: "brewcraft-web",
     version: 2,
-    exportedAt: now,
-    updatedAt: localUpdatedAt,
+    exportedAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
     revision: fnv1aHash(content),
     data,
     settings: safeSettings,
     calculatorFavorites,
+    // Chaves de IA criptografadas (preenchidas na hora do push se houver senha de sync)
+    encryptedAiKeys: null as null | {
+      ciphertext: string;
+      iv: string;
+      salt: string;
+      passwordHash: string;
+    },
+    // Metadados de sync (para verificar se há senha configurada)
+    hasSyncPassword: Boolean(settings.syncSalt),
   };
+}
+
+/** Prepara o payload para upload: criptografa chaves de IA se houver senha de sync e desbloqueio ativo */
+export async function preparePayloadForUpload(payload: ReturnType<typeof makeCloudPayload>): Promise<ReturnType<typeof makeCloudPayload>> {
+  const settings = readSettings();
+
+  // Se não há senha de sync, não criptografa
+  if (!settings.syncSalt || !settings.syncPasswordHash) {
+    return { ...payload, encryptedAiKeys: null, hasSyncPassword: false };
+  }
+
+  // Se não está desbloqueado localmente, envia sem chaves de IA
+  if (!isSyncUnlocked(settings)) {
+    return { ...payload, encryptedAiKeys: null, hasSyncPassword: true };
+  }
+
+  // Desbloqueado ativo: tenta usar chave em cache para criptografia automática
+  if (hasSyncKeyCache()) {
+    try {
+      const aiKeys = {
+        geminiApiKey: settings.geminiApiKey || "",
+        nvidiaApiKey: settings.nvidiaApiKey || "",
+      };
+
+      const encrypted = await encryptSyncDataWithCachedKey(aiKeys);
+      return { ...payload, encryptedAiKeys: encrypted, hasSyncPassword: true };
+    } catch (error) {
+      // Se falhar a criptografia com cache (ex: cache expirado), envia sem chaves
+      console.warn("Falha ao criptografar chaves com cache, enviando sem chaves:", error);
+      return { ...payload, encryptedAiKeys: null, hasSyncPassword: true };
+    }
+  }
+
+  // Sem chave em cache (ex: recarregou a página): envia sem chaves
+  return { ...payload, encryptedAiKeys: null, hasSyncPassword: true };
+}
+
+/** Prepara payload para upload manual (com senha fornecida pelo usuário) */
+export async function preparePayloadForManualUpload(
+  payload: ReturnType<typeof makeCloudPayload>,
+  password: string
+): Promise<ReturnType<typeof makeCloudPayload>> {
+  const settings = readSettings();
+
+  const aiKeys = {
+    geminiApiKey: settings.geminiApiKey || "",
+    nvidiaApiKey: settings.nvidiaApiKey || "",
+  };
+
+  const encrypted = await encryptSyncData(aiKeys, password);
+
+  return {
+    ...payload,
+    encryptedAiKeys: encrypted,
+    hasSyncPassword: true,
+  };
+}
+
+/** Processa payload remoto: descriptografa chaves de IA se existirem */
+async function processRemotePayload(remotePayload: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const settings = readSettings();
+
+  // Se não há chaves criptografadas no payload remoto, retorna como está
+  if (!remotePayload.encryptedAiKeys || typeof remotePayload.encryptedAiKeys !== "object") {
+    return remotePayload;
+  }
+
+  const encrypted = remotePayload.encryptedAiKeys as EncryptedAiKeys;
+
+  // Se não temos senha de sync configurada localmente, não podemos descriptografar
+  if (!settings.syncSalt || !settings.syncPasswordHash) {
+    console.warn("Chaves de IA criptografadas encontradas na nuvem, mas nenhuma senha de sync configurada localmente.");
+    return remotePayload;
+  }
+
+  // Se não está desbloqueado localmente, não descriptografa automaticamente
+  if (!isSyncUnlocked(settings)) {
+    console.warn("Chaves de IA criptografadas encontradas na nuvem, mas sync está bloqueado localmente.");
+    return remotePayload;
+  }
+
+  try {
+    // NOTA: Para descriptografar, precisamos da senha real.
+    // Como não a armazenamos, a descriptografia automática em background não é possível.
+    // A descriptografia ocorrerá via interação do usuário na UI (verifyAndUnlockSync).
+    console.info("Chaves de IA criptografadas detectadas na nuvem. Use 'Verificar senha de sync' na UI para descriptografar.");
+    return remotePayload;
+  } catch (error) {
+    console.error("Falha ao processar chaves de IA criptografadas:", error);
+    return remotePayload;
+  }
+}
+
+/** Descriptografa chaves de IA manualmente (chamado pela UI após verifyAndUnlockSync) */
+export async function decryptRemoteAiKeys(
+  remotePayload: Record<string, unknown>,
+  password: string
+): Promise<Record<string, unknown> | null> {
+  if (!remotePayload.encryptedAiKeys || typeof remotePayload.encryptedAiKeys !== "object") {
+    return null;
+  }
+
+  const encrypted = remotePayload.encryptedAiKeys as EncryptedAiKeys;
+
+  try {
+    const decrypted = await decryptSyncData(
+      encrypted.ciphertext,
+      encrypted.iv,
+      encrypted.salt,
+      password
+    );
+
+    return {
+      ...remotePayload,
+      // Mescla as chaves descriptografadas nas settings
+      settings: {
+        ...(remotePayload.settings as Record<string, unknown>),
+        geminiApiKey: decrypted.geminiApiKey,
+        nvidiaApiKey: decrypted.nvidiaApiKey,
+      },
+      encryptedAiKeys: null, // Remove após descriptografar
+    };
+  } catch (error) {
+    throw new Error("Falha ao descriptografar chaves de IA: senha incorreta ou dados corrompidos");
+  }
 }
 
 export async function getCloudOAuthUrl(provider: CloudProvider, redirectUri: string = getRedirectUri()) {
@@ -1689,7 +1951,9 @@ async function executeSyncOnce(
   const localUpdatedMs = new Date(localPayload.updatedAt).getTime();
   const hasLocalMutation = isPendingCloudPush();
 
-  const localPayloadJson = JSON.stringify(localPayload, null, 2);
+  // Criptografa chaves de IA antes do push se houver senha de sync
+  const localPayloadForUpload = await preparePayloadForUpload(localPayload);
+  const localPayloadJson = JSON.stringify(localPayloadForUpload, null, 2);
   const baselineKey = `brewcraft-cloud-baseline-${provider}`;
   const lastSyncedRevision = localStorage.getItem(baselineKey);
 
@@ -1729,6 +1993,9 @@ async function executeSyncOnce(
   ) {
     throw new Error("O backup da nuvem possui estrutura inválida. Nenhum dado foi sobrescrito.");
   }
+
+  // Descriptografa chaves de IA do payload remoto se existirem
+  remotePayload = await processRemotePayload(remotePayload);
 
   const remoteData = remotePayload.data as Record<string, unknown>;
   for (const collection of Object.keys(storageKeys)) {
@@ -1793,7 +2060,8 @@ async function executeSyncOnce(
     }
 
     // Usuário editou offline antes do primeiro pull e timestamp local é mais novo que nuvem
-    await writeRemoteFile(config, localPayloadJson);
+    const localPayloadForUploadNow = await preparePayloadForUpload(localPayload);
+    await writeRemoteFile(config, JSON.stringify(localPayloadForUploadNow, null, 2));
     localStorage.setItem(baselineKey, localSignature);
     setLocalSyncedTimestamp(localPayload.updatedAt, true);
 
@@ -1860,7 +2128,8 @@ async function executeSyncOnce(
     }
 
     // Caso contrário, a alteração local é a mais recente (ou empatou com push pendente)
-    await writeRemoteFile(config, localPayloadJson);
+    const localPayloadForUploadNow = await preparePayloadForUpload(localPayload);
+    await writeRemoteFile(config, JSON.stringify(localPayloadForUploadNow, null, 2));
     localStorage.setItem(baselineKey, localSignature);
     setLocalSyncedTimestamp(localPayload.updatedAt, true);
 
@@ -1901,7 +2170,8 @@ async function executeSyncOnce(
   }
 
   if (localChanged || hasLocalMutation) {
-    await writeRemoteFile(config, localPayloadJson);
+    const localPayloadForUploadNow = await preparePayloadForUpload(localPayload);
+    await writeRemoteFile(config, JSON.stringify(localPayloadForUploadNow, null, 2));
 
     localStorage.setItem(baselineKey, localSignature);
     setLocalSyncedTimestamp(localPayload.updatedAt, true);
