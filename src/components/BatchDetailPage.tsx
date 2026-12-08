@@ -44,6 +44,7 @@ import {
 import { exportBatchPdf } from "@/lib/pdf-export";
 import { readSettings, useSettings } from "@/lib/settings";
 import { fmt, uid, useBatches, useInventory } from "@/lib/store";
+import { setDirty, clearDirty, subscribe, onDirtyResolved } from "@/lib/dirty-state";
 import {
   checkAlerts,
   computeFermentationSummary,
@@ -345,6 +346,7 @@ export default function BatchDetailPage() {
     if (editingId) {
       update(updateBatchMeasurement(b, editingId, { date: measurementDate, sg, tempC, note: m.note }));
       setEditingId(null);
+      setIsEditingMeasurement(false);
       setM({ date: toLocalDateTimeInput(), sg: "", tempC: "", note: "" });
       toast.success("Medição atualizada com sucesso");
       return;
@@ -363,6 +365,7 @@ export default function BatchDetailPage() {
     const newMeasurements = [...b.measurements, measurement];
     update({ measurements: newMeasurements });
     setM({ date: toLocalDateTimeInput(), sg: "", tempC: m.tempC, note: "" });
+    setIsEditingMeasurement(false);
 
     const historyAsReadings: DeviceReading[] = newMeasurements.map(mm => ({
       id: mm.id,
@@ -400,6 +403,7 @@ export default function BatchDetailPage() {
 
   const startEdit = (x: Measurement) => {
     setEditingId(x.id);
+    setIsEditingMeasurement(true);
     setM({
       date: toLocalDateTimeInput(x.date),
       sg: String(x.sg),
@@ -410,8 +414,27 @@ export default function BatchDetailPage() {
 
   const cancelEdit = () => {
     setEditingId(null);
+    setIsEditingMeasurement(false);
     setM({ date: toLocalDateTimeInput(), sg: "", tempC: "", note: "" });
   };
+
+  // Track dirty state for batch edits (in-flight measurement edits)
+  const [isEditingMeasurement, setIsEditingMeasurement] = useState(false);
+
+  useEffect(() => {
+    const unsubscribe = subscribe((hasDirty) => {
+      // Global dirty state managed by batch page
+    });
+
+    // Track dirty state when editing a measurement
+    if (isEditingMeasurement) {
+      setDirty("batch", b.id, `Lote #${b.number} · ${b.name || "editando medição"}`);
+    } else {
+      clearDirty("batch", b.id);
+    }
+
+    return unsubscribe;
+  }, [isEditingMeasurement, b.id, b.name]);
 
   const abv = batchAbv(b, settings);
   const attenuation = batchAttenuation(b, settings);

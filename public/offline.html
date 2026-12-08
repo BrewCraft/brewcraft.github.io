@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <title>BrewCraft - Offline</title>
+    <style>
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #eef3fb; color: #1e3a5f; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; }
+      .container { max-width: 400px; text-align: center; background: white; padding: 40px; border-radius: 16px; box-shadow: 0 4px 20px rgba(30, 58, 95, 0.1); }
+      .icon { width: 80px; height: 80px; margin: 0 auto 24px; background: #1e3a5f; border-radius: 50%; display: flex; align-items: center; justify-content: center; }
+      .icon svg { width: 40px; height: 40px; color: white; }
+      h1 { font-size: 1.5rem; margin-bottom: 12px; }
+      p { color: #64748b; line-height: 1.6; margin-bottom: 24px; }
+      button { background: #1e3a5f; color: white; border: none; padding: 12px 24px; border-radius: 8px; font-size: 1rem; cursor: pointer; transition: opacity 0.2s; }
+      button:hover { opacity: 0.9; }
+      .retry { margin-top: 16px; }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <div class="icon">
+        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M21 18.308a13.115 13.115 0 01-13.105 0m13.105 0A17.069 17.069 0 0112 2.25m13.105 0a10.043 10.043 0 01-4.127 7.616m4.127 0a10.043 10.043 0 01-4.127-7.615m0 15.231a10.043 10.043 0 014.127 7.616m-4.127 0a10.043 10.043 0 014.127-7.616m-16.507 0C2.14 18.308 1.5 15.902 1.5 13.5c0-2.01.632-3.86 1.718-5.366M12 2.25a13.115 13.115 0 0113.105 0M12 2.25c2.357 0 4.567.92 6.173 2.431m-6.173 0c2.357 0 4.566.92 6.172 2.431m-6.172 0C7.433 4.651 5.223 5.57 3.617 7.08M12 2.25c-2.357 0-4.567.92-6.173 2.431m6.173 0c-2.357 0-4.566.92-6.172 2.431m6.172 0C16.567 4.651 18.777 5.57 20.383 7.08" /></svg>
+      </div>
+      <h1>Você está offline</h1>
+      <p>O BrewCraft não consegue conectar ao servidor no momento. Verifique sua conexão e tente novamente.</p>
+      <button onclick="window.location.reload()">Tentar Novamente</button>
+      <div class="retry">
+        <button onclick="if('serviceWorker' in navigator) { navigator.serviceWorker.getRegistration().then(reg => reg && reg.unregister().then(() => window.location.reload())); }">Limpar Cache e Recarregar</button>
+      </div>
+    </div>
+    <script>
+      // Detectar quando voltar online
+      window.addEventListener('online', () => window.location.reload());
+      // Registrar SW se não houver
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.ready.then(reg => {
+          if (!reg.active) window.location.reload();
+        });
+      }
+    </script>
+  </body>
+</html>

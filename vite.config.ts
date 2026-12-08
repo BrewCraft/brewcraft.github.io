@@ -53,9 +53,13 @@ function standaloneAssetsPlugin(): PluginOption {
 
 export default defineConfig(({ mode }) => {
   const buildTimestamp = new Date().toISOString();
+  // Use a short version based on timestamp for cache busting
+  const appVersion = buildTimestamp.replace(/[-:.TZ]/g, "").slice(0, 14); // YYYYMMDDHHMMSS
   return {
     define: {
       __BUILD_TIMESTAMP__: JSON.stringify(buildTimestamp),
+      __APP_VERSION__: JSON.stringify(appVersion),
+      __BUILD_VERSION__: JSON.stringify(appVersion),
     },
     base: "./",
     server: {
@@ -68,7 +72,7 @@ export default defineConfig(({ mode }) => {
       mode === "development" && componentTagger(),
       mode !== "standalone" && VitePWA({
         registerType: "autoUpdate",
-        includeAssets: ["favicon.svg", "logo-transparent.png"],
+        includeAssets: ["favicon.svg", "logo-transparent.png", "offline.html", "placeholder.svg"],
         manifest: {
           name: "BrewCraft",
           short_name: "BrewCraft",
@@ -154,12 +158,70 @@ export default defineConfig(({ mode }) => {
             }
           ]
         },
-        strategies: "injectManifest",
-        srcDir: "src",
-        filename: "sw.ts",
-        injectManifest: {
+        // Use generateSW instead of injectManifest for reliable precache manifest injection
+        // injectManifest fails to inject manifest with Vite's build transformation
+        workbox: {
+          cleanupOutdatedCaches: true,
+          clientsClaim: true,
+          skipWaiting: true,
+          navigationPreload: true,
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+          runtimeCaching: [
+            {
+              urlPattern: ({ url }) => url.origin === location.origin && url.pathname.startsWith("/assets/"),
+              handler: "CacheFirst",
+              options: {
+                cacheName: "brewcraft-static",
+                expiration: { maxEntries: 200, maxAgeSeconds: 60 * 60 * 24 * 30 },
+                cacheableResponse: { statuses: [0, 200] },
+              },
+            },
+            {
+              urlPattern: ({ url }) => url.hostname === "fonts.googleapis.com" || url.hostname === "fonts.gstatic.com",
+              handler: "CacheFirst",
+              options: {
+                cacheName: "brewcraft-fonts",
+                expiration: { maxEntries: 30, maxAgeSeconds: 60 * 60 * 24 * 365 },
+                cacheableResponse: { statuses: [0, 200] },
+              },
+            },
+            {
+              urlPattern: ({ url }) => url.pathname.startsWith("/api/") || url.hostname.includes("brewfather"),
+              handler: "NetworkFirst",
+              options: {
+                cacheName: "brewcraft-api",
+                expiration: { maxEntries: 50, maxAgeSeconds: 60 * 60 * 24 * 7 },
+                cacheableResponse: { statuses: [0, 200] },
+                networkTimeoutSeconds: 10,
+              },
+            },
+            {
+              urlPattern: ({ url }) => url.pathname.match(/\.(?:js|css|woff2?|png|jpg|jpeg|svg|ico|webp|avif)$/i),
+              handler: "StaleWhileRevalidate",
+              options: {
+                cacheName: "brewcraft-static",
+                expiration: { maxEntries: 200, maxAgeSeconds: 60 * 60 * 24 * 30 },
+                cacheableResponse: { statuses: [0, 200] },
+              },
+            },
+            {
+              urlPattern: ({ request }) => request.destination === "document",
+              handler: "NetworkFirst",
+              options: {
+                cacheName: "brewcraft-documents",
+                expiration: { maxEntries: 50, maxAgeSeconds: 60 * 60 * 24 * 7 },
+                cacheableResponse: { statuses: [0, 200] },
+                networkTimeoutSeconds: 5,
+              },
+            },
+          ],
         },
+        // GenerateSW strategy - generates complete SW with manifest
+        // InjectManifest was failing to inject manifest with Vite's build transformation
+        strategies: "generateSW",
+        // manifest is already defined above
+        srcDir: "src",
+        filename: "sw.ts", // used as entry for additional SW code if needed
       }),
       mode === "standalone" && standaloneAssetsPlugin(),
       mode === "standalone" && viteSingleFile(),

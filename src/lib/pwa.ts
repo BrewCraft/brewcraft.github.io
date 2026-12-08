@@ -1,4 +1,5 @@
 import { Workbox } from "workbox-window";
+import { isDirty, requestReload, onDirtyResolved } from "./dirty-state";
 
 let wb: Workbox | null = null;
 let installPromptEvent: BeforeInstallPromptEvent | null = null;
@@ -43,6 +44,10 @@ export async function registerSW(): Promise<ServiceWorkerRegistration | null> {
         console.log("Service worker installed for the first time");
       } else {
         console.log("Service worker updated");
+        // Auto reload when update is ready
+        if (wb) {
+          wb.messageSkipWaiting();
+        }
       }
     });
 
@@ -55,7 +60,22 @@ export async function registerSW(): Promise<ServiceWorkerRegistration | null> {
 
     wb.addEventListener("controlling", (event) => {
       console.log("Service worker controlling");
-      window.location.reload();
+      // Check for unsaved changes before reloading
+      const reloaded = requestReload(() => {
+        console.log("Service worker controlling - reloading (no pending changes)");
+        window.location.reload();
+      });
+      if (!reloaded) {
+        console.log("Service worker controlling - reload deferred due to unsaved changes");
+        // Notify user that update is pending
+        if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted") {
+          new Notification("Atualização do BrewCraft aguardando", {
+            body: "Existem alterações não salvas. A atualização será aplicada automaticamente após salvar ou descartar as alterações.",
+            icon: "/icons/icon-192x192.png",
+            tag: "sw-update-pending",
+          });
+        }
+      }
     });
 
     wb.addEventListener("offline", () => {
@@ -64,6 +84,14 @@ export async function registerSW(): Promise<ServiceWorkerRegistration | null> {
 
     wb.addEventListener("online", () => {
       console.log("App is online");
+    });
+
+    // Listen for version updates from SW
+    wb.addEventListener("message", (event) => {
+      if (event.data?.type === "VERSION_UPDATE") {
+        console.log("[PWA] Version update available:", event.data.version);
+        // The controlling event will handle reload
+      }
     });
 
     swRegistration = await wb.register();
@@ -184,7 +212,10 @@ export function isPWA(): boolean {
 
 export function getSWVersion(): string | null {
   if (!swRegistration?.active) return null;
-  return swRegistration.active.scriptURL;
+  // Extract version from script URL if available
+  const url = swRegistration.active.scriptURL;
+  const match = url.match(/sw\.js\?v=([^&]+)/);
+  return match ? match[1] : url;
 }
 
 export const pwa = {

@@ -34,6 +34,7 @@ import {
   SelectContent,
   SelectItem,
   SelectTrigger,
+  SelectValue,
 } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { GeminiService, geminiLimiter, type Message, GEMINI_3_LIVE_MODELS, GEMINI_3_FALLBACK_MODELS, DEFAULT_GEMINI_3_MODEL, supportsImages } from "@/lib/gemini";
@@ -513,6 +514,13 @@ export default function AiAssistant() {
     }
   }, [isHistoryOpen, cloudSyncEnabled]);
 
+  // Limpar imagem selecionada ao trocar para NVIDIA (não suporta imagens)
+  useEffect(() => {
+    if (aiProvider === "nvidia" && selectedImage) {
+      setSelectedImage(null);
+    }
+  }, [aiProvider, selectedImage]);
+
   useEffect(() => {
     return () => {
       abortControllerRef.current?.abort();
@@ -628,7 +636,8 @@ export default function AiAssistant() {
   const retryLastRequest = () => {
     if (!retryMessage) return;
     setInput(retryMessage.text);
-    setSelectedImage(retryMessage.image ?? null);
+    // NVIDIA não suporta imagens - não restaurar imagem ao tentar novamente
+    setSelectedImage(aiProvider === "nvidia" ? null : (retryMessage.image ?? null));
     window.setTimeout(() => {
       void handleSend();
     }, 0);
@@ -695,7 +704,15 @@ export default function AiAssistant() {
       return;
     }
 
-    if (selectedImage && aiProvider === "gemini" && !supportsImages(selectedModel)) {
+    // NVIDIA não suporta imagens - bloquear envio
+    if (selectedImage && aiProvider === "nvidia") {
+      toast({
+        title: "Imagem não suportada",
+        description: "Os modelos NVIDIA NIM não aceitam entrada de imagens. A imagem será ignorada.",
+        variant: "default",
+      });
+      // Não retorna - continua só com o texto
+    } else if (selectedImage && aiProvider === "gemini" && !supportsImages(selectedModel)) {
       toast({
         title: "Imagem ignorada",
         description: `O modelo ${selectedModel} não suporta imagens. Selecione um modelo multimodal (gemini-3.6-flash, gemini-3.5-flash, gemini-3.7-flash, gemini-3.8-flash ou gemini-3.8-live) para enviar imagens.`,
@@ -712,7 +729,8 @@ export default function AiAssistant() {
     sendLockRef.current = true;
 
     const currentText = input.trim();
-    const currentImage = selectedImage || undefined;
+    // NVIDIA não suporta imagens - não incluir no payload
+    const currentImage = aiProvider === "nvidia" ? undefined : (selectedImage || undefined);
     const userMessage: Message = {
       role: "user",
       content: currentText || input,
@@ -898,6 +916,14 @@ export default function AiAssistant() {
   };
 
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (aiProvider === "nvidia") {
+      toast({
+        title: "Imagem não suportada",
+        description: "Os modelos NVIDIA NIM não aceitam entrada de imagens.",
+        variant: "default",
+      });
+      return;
+    }
     const file = e.target.files?.[0];
     if (file) {
       const reader = new FileReader();
@@ -1529,7 +1555,8 @@ export default function AiAssistant() {
                 size="icon"
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                disabled={isLoading}
+                disabled={isLoading || aiProvider === "nvidia"}
+                title={aiProvider === "nvidia" ? "NVIDIA não suporta imagens" : undefined}
               >
                 <ImageIcon className="w-5 h-5" />
               </Button>

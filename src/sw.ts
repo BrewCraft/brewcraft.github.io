@@ -1,86 +1,10 @@
-import { precacheAndRoute, cleanupOutdatedCaches } from "workbox-precaching";
-import { registerRoute, setDefaultHandler, setCatchHandler } from "workbox-routing";
-import { CacheFirst, StaleWhileRevalidate, NetworkFirst, NetworkOnly } from "workbox-strategies";
-import { ExpirationPlugin } from "workbox-expiration";
-import { CacheableResponsePlugin } from "workbox-cacheable-response";
-import { clientsClaim } from "workbox-core";
-
-declare const self: ServiceWorkerGlobalScope & {
-  __WB_MANIFEST: ReadonlyArray<{ url: string; revision: string }>;
-};
-
-clientsClaim();
-cleanupOutdatedCaches();
-
-precacheAndRoute(self.__WB_MANIFEST);
-
-const CACHE_NAME = "brewcraft-cache-v1";
-const STATIC_ASSETS_CACHE = "brewcraft-static-v1";
-const API_CACHE = "brewcraft-api-v1";
-
-registerRoute(
-  ({ url }) => url.origin === location.origin && url.pathname.startsWith("/assets/"),
-  new CacheFirst({
-    cacheName: STATIC_ASSETS_CACHE,
-    plugins: [
-      new ExpirationPlugin({ maxEntries: 100, maxAgeSeconds: 60 * 60 * 24 * 30 }),
-      new CacheableResponsePlugin({ statuses: [0, 200] }),
-    ],
-  })
-);
-
-registerRoute(
-  ({ url }) => url.hostname === "fonts.googleapis.com" || url.hostname === "fonts.gstatic.com",
-  new CacheFirst({
-    cacheName: "google-fonts",
-    plugins: [
-      new ExpirationPlugin({ maxEntries: 30, maxAgeSeconds: 60 * 60 * 24 * 365 }),
-      new CacheableResponsePlugin({ statuses: [0, 200] }),
-    ],
-  })
-);
-
-registerRoute(
-  ({ url }) => url.pathname.startsWith("/api/") || url.hostname.includes("brewfather"),
-  new NetworkFirst({
-    cacheName: API_CACHE,
-    plugins: [
-      new ExpirationPlugin({ maxEntries: 50, maxAgeSeconds: 60 * 60 * 24 * 7 }),
-      new CacheableResponsePlugin({ statuses: [0, 200] }),
-    ],
-    networkTimeoutSeconds: 10,
-  })
-);
-
-registerRoute(
-  ({ url }) => url.pathname.match(/\.(?:js|css|woff2?|png|jpg|jpeg|svg|ico|webp|avif)$/i),
-  new StaleWhileRevalidate({
-    cacheName: STATIC_ASSETS_CACHE,
-    plugins: [
-      new ExpirationPlugin({ maxEntries: 200, maxAgeSeconds: 60 * 60 * 24 * 30 }),
-      new CacheableResponsePlugin({ statuses: [0, 200] }),
-    ],
-  })
-);
-
-setDefaultHandler(new NetworkFirst({
-  cacheName: CACHE_NAME,
-  plugins: [
-    new ExpirationPlugin({ maxEntries: 100, maxAgeSeconds: 60 * 60 * 24 * 7 }),
-    new CacheableResponsePlugin({ statuses: [0, 200] }),
-  ],
-}));
-
-setCatchHandler(async ({ event }) => {
-  if (event.request.destination === "document") {
-    return caches.match("/offline.html") || Response.error();
-  }
-  return Response.error();
-});
+// Additional Service Worker code for generateSW strategy
+// Core caching is configured in vite.config.ts workbox section
+// This file is injected into the generated SW
 
 self.addEventListener("push", (event) => {
   if (!event.data) return;
-  
+
   const data = event.data.json();
   const options: NotificationOptions = {
     body: data.body || "Nova notificação do BrewCraft",
@@ -103,14 +27,14 @@ self.addEventListener("push", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  
+
   const action = event.action;
   const data = event.notification.data;
-  
+
   if (action === "dismiss") return;
-  
+
   const urlToOpen = data?.url || "/";
-  
+
   event.waitUntil(
     clients.matchAll({ type: "window", includeUncontrolled: true }).then((windowClients) => {
       for (const client of windowClients) {
@@ -228,13 +152,13 @@ async function periodicSyncData(): Promise<void> {
 
 self.addEventListener("message", (event) => {
   const { type, payload } = event.data || {};
-  
+
   switch (type) {
     case "SKIP_WAITING":
       self.skipWaiting();
       break;
     case "GET_VERSION":
-      event.ports[0]?.postMessage({ version: CACHE_NAME });
+      event.ports[0]?.postMessage({ version: "brewcraft-sw-v1" });
       break;
     case "CACHE_RECIPE":
       cacheRecipe(payload);
@@ -286,4 +210,4 @@ async function clearAllCaches(): Promise<void> {
   await Promise.all(cacheNames.map((name) => caches.delete(name)));
 }
 
-console.log("BrewCraft Service Worker loaded:", CACHE_NAME);
+console.log("BrewCraft Service Worker loaded (generateSW)");

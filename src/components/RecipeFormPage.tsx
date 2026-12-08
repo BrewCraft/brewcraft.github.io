@@ -30,6 +30,7 @@ import {
 import { buildSavedRecipe, resolveExternalRecipeUpdate, validateRecipeSave } from "@/lib/recipe-sync";
 import { libraryRecipes } from "@/lib/recipe-library";
 import { setNavigationGuard } from "@/lib/navigation-guard";
+import { setDirty, clearDirty, subscribe, onDirtyResolved } from "@/lib/dirty-state";
 import { allStyles, fmt, money, profileNumber as pn, read, readProfiles, uid, useBatches, useInventory, useRecipes } from "@/lib/store";
 
 const emptyRecipe = (): Recipe => {
@@ -147,6 +148,21 @@ function RecipeFormEditor({ id }: { id?: string }) {
   }, [id, recipes, isReadOnly]);
 
   const isDirty = !isReadOnly && !isMissing && hasRecipeChanged(initialRecipeRef.current, r);
+
+  // Sync with global dirty state manager
+  useEffect(() => {
+    const unsubscribe = subscribe((hasDirty) => {
+      // Global dirty state is managed by the recipe form
+    });
+    
+    if (isDirty) {
+      setDirty("recipe", id ?? "new", r.name || "Nova receita");
+    } else {
+      clearDirty("recipe", id);
+    }
+    
+    return unsubscribe;
+  }, [isDirty, id, r.name, isReadOnly, isMissing]);
 
   useEffect(() => {
     if (!isDirty) {
@@ -294,6 +310,7 @@ function RecipeFormEditor({ id }: { id?: string }) {
     setNavigationGuard(null);
     saveRecipes(freshRecipes.some(x => x.id === r.id) ? freshRecipes.map(x => (x.id === r.id ? next : x)) : [...freshRecipes, next]);
     if (!silent) { toast.success(`Receita salva${next.version ? ` (v${next.version})` : ""}`); navigate("/recipes"); }
+    onDirtyResolved();
     return true;
   };
   const createBatch = () => {
