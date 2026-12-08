@@ -1,7 +1,7 @@
 import * as React from "react";
 import { Slot } from "@radix-ui/react-slot";
 import { VariantProps, cva } from "class-variance-authority";
-import { Menu, PanelLeft } from "lucide-react";
+import { Menu, PanelLeft, Pin, PinOff } from "lucide-react";
 
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
@@ -19,6 +19,7 @@ const SIDEBAR_WIDTH = "16rem";
 const SIDEBAR_WIDTH_MOBILE = "18rem";
 const SIDEBAR_WIDTH_ICON = "3rem";
 const SIDEBAR_KEYBOARD_SHORTCUT = "b";
+const HOVER_EDGE_WIDTH = 16;
 
 const SidebarProvider = React.forwardRef<
   HTMLDivElement,
@@ -27,12 +28,13 @@ const SidebarProvider = React.forwardRef<
     open?: boolean;
     onOpenChange?: (open: boolean) => void;
   }
->(({ defaultOpen = true, open: openProp, onOpenChange: setOpenProp, className, style, children, ...props }, ref) => {
+>(({ defaultOpen = false, open: openProp, onOpenChange: setOpenProp, className, style, children, ...props }, ref) => {
   const isMobile = useIsMobile();
   const [openMobile, setOpenMobile] = React.useState(false);
+  const [isPinned, setIsPinned] = React.useState(false);
+  const [isHovering, setIsHovering] = React.useState(false);
+  const [isHoveringEdge, setIsHoveringEdge] = React.useState(false);
 
-  // This is the internal state of the sidebar.
-  // We use openProp and setOpenProp for control from outside the component.
   const [_open, _setOpen] = React.useState(defaultOpen);
   const open = openProp ?? _open;
   const setOpen = React.useCallback(
@@ -44,18 +46,22 @@ const SidebarProvider = React.forwardRef<
         _setOpen(openState);
       }
 
-      // This sets the cookie to keep the sidebar state.
       document.cookie = `${SIDEBAR_COOKIE_NAME}=${openState}; path=/; max-age=${SIDEBAR_COOKIE_MAX_AGE}`;
     },
     [setOpenProp, open],
   );
 
-  // Helper to toggle the sidebar.
   const toggleSidebar = React.useCallback(() => {
     return isMobile ? setOpenMobile((open) => !open) : setOpen((open) => !open);
   }, [isMobile, setOpen, setOpenMobile]);
 
-  // Adds a keyboard shortcut to toggle the sidebar.
+  const togglePin = React.useCallback(() => {
+    setIsPinned((pinned) => !pinned);
+    if (!isPinned) {
+      setOpen(true);
+    }
+  }, [isPinned, setOpen]);
+
   React.useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === SIDEBAR_KEYBOARD_SHORTCUT && (event.metaKey || event.ctrlKey)) {
@@ -68,21 +74,28 @@ const SidebarProvider = React.forwardRef<
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [toggleSidebar]);
 
-  // We add a state so that we can do data-state="expanded" or "collapsed".
-  // This makes it easier to style the sidebar with Tailwind classes.
-  const state = open ? "expanded" : "collapsed";
+  const effectiveOpen = isPinned ? true : (isHovering || isHoveringEdge ? true : open);
+
+  const state = effectiveOpen ? "expanded" : "collapsed";
 
   const contextValue = React.useMemo<SidebarContextValue>(
     () => ({
       state,
-      open,
+      open: effectiveOpen,
       setOpen,
       isMobile,
       openMobile,
       setOpenMobile,
       toggleSidebar,
+      isPinned,
+      setIsPinned,
+      togglePin,
+      isHovering,
+      setIsHovering,
+      isHoveringEdge,
+      setIsHoveringEdge,
     }),
-    [state, open, setOpen, isMobile, openMobile, setOpenMobile, toggleSidebar],
+    [state, effectiveOpen, setOpen, isMobile, openMobile, setOpenMobile, toggleSidebar, isPinned, setIsPinned, togglePin, isHovering, setIsHovering, isHoveringEdge, setIsHoveringEdge],
   );
 
   return (
@@ -116,9 +129,12 @@ const Sidebar = React.forwardRef<
     collapsible?: "offcanvas" | "icon" | "none";
   }
 >(({ side = "left", variant = "sidebar", collapsible = "offcanvas", className, children, ...props }, ref) => {
-  const { isMobile, state, openMobile, setOpenMobile } = useSidebar();
+  const { isMobile, state, openMobile, setOpenMobile, isHovering, setIsHovering, isPinned } = useSidebar();
 
-  if (collapsible === "none") {
+  const isCollapsibleNone = collapsible === "none";
+  const isMobileView = isMobile;
+
+  if (isCollapsibleNone) {
     return (
       <div
         className={cn("flex h-full w-[--sidebar-width] flex-col bg-sidebar text-sidebar-foreground", className)}
@@ -130,7 +146,7 @@ const Sidebar = React.forwardRef<
     );
   }
 
-  if (isMobile) {
+  if (isMobileView) {
     return (
       <Sheet open={openMobile} onOpenChange={setOpenMobile} {...props}>
         <SheetContent
@@ -160,7 +176,20 @@ const Sidebar = React.forwardRef<
       data-collapsible={state === "collapsed" ? collapsible : ""}
       data-variant={variant}
       data-side={side}
+      onMouseEnter={() => !isPinned && setIsHovering(true)}
+      onMouseLeave={() => !isPinned && setIsHovering(false)}
     >
+      {/* Hover edge detector - thin bar on the left edge */}
+      <div
+        className={cn(
+          "absolute inset-y-0 left-0 z-20 w-[8px] bg-transparent transition-all ease-linear sm:block",
+          "group-data-[collapsible=offcanvas]:translate-x-0",
+          "group-data-[side=right]:left-auto group-data-[side=right]:right-0",
+        )}
+        onMouseEnter={() => !isPinned && setIsHovering(true)}
+        onMouseLeave={() => !isPinned && setIsHovering(false)}
+        aria-hidden="true"
+      />
       {/* This is what handles the sidebar gap on desktop */}
       <div
         className={cn(
@@ -189,6 +218,8 @@ const Sidebar = React.forwardRef<
         <div
           data-sidebar="sidebar"
           className="flex h-full w-full flex-col bg-sidebar group-data-[variant=floating]:rounded-lg group-data-[variant=floating]:border group-data-[variant=floating]:border-sidebar-border group-data-[variant=floating]:shadow"
+          onMouseEnter={() => !isPinned && setIsHovering(true)}
+          onMouseLeave={() => !isPinned && setIsHovering(false)}
         >
           {children}
         </div>
@@ -225,16 +256,36 @@ SidebarTrigger.displayName = "SidebarTrigger";
 
 const SidebarRail = React.forwardRef<HTMLButtonElement, React.ComponentProps<"button">>(
   ({ className, ...props }, ref) => {
-    const { toggleSidebar } = useSidebar();
+    const { toggleSidebar, isHoveringEdge, setIsHoveringEdge, state, isPinned } = useSidebar();
+
+    const handleMouseEnter = () => {
+      if (!isPinned) setIsHoveringEdge(true);
+    };
+
+    const handleMouseLeave = () => {
+      if (!isPinned) setIsHoveringEdge(false);
+    };
+
+    const handleKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
+      if ((event.key === "Enter" || event.key === " ") && !isPinned) {
+        event.preventDefault();
+        toggleSidebar();
+      }
+    };
 
     return (
       <button
         ref={ref}
         data-sidebar="rail"
-        aria-label="Toggle Sidebar"
-        tabIndex={-1}
-        onClick={toggleSidebar}
-        title="Toggle Sidebar"
+        aria-label={isPinned ? "Desafixar menu" : "Expandir menu"}
+        aria-expanded={state === "expanded"}
+        aria-controls="sidebar-content"
+        tabIndex={isPinned ? -1 : 0}
+        onClick={isPinned ? undefined : toggleSidebar}
+        onKeyDown={handleKeyDown}
+        onMouseEnter={() => !isPinned && setIsHoveringEdge(true)}
+        onMouseLeave={() => !isPinned && setIsHoveringEdge(false)}
+        title={isPinned ? "Desafixar menu" : "Expandir menu"}
         className={cn(
           "absolute inset-y-0 z-20 hidden w-4 -translate-x-1/2 transition-all ease-linear after:absolute after:inset-y-0 after:left-1/2 after:w-[2px] group-data-[side=left]:-right-4 group-data-[side=right]:left-0 hover:after:bg-sidebar-border sm:flex",
           "[[data-side=left]_&]:cursor-w-resize [[data-side=right]_&]:cursor-e-resize",
@@ -242,6 +293,8 @@ const SidebarRail = React.forwardRef<HTMLButtonElement, React.ComponentProps<"bu
           "group-data-[collapsible=offcanvas]:translate-x-0 group-data-[collapsible=offcanvas]:after:left-full group-data-[collapsible=offcanvas]:hover:bg-sidebar",
           "[[data-side=left][data-collapsible=offcanvas]_&]:-right-2",
           "[[data-side=right][data-collapsible=offcanvas]_&]:-left-2",
+          isPinned && "opacity-0 pointer-events-none",
+          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-sidebar",
           className,
         )}
         {...props}
@@ -284,7 +337,30 @@ const SidebarInput = React.forwardRef<React.ElementRef<typeof Input>, React.Comp
 SidebarInput.displayName = "SidebarInput";
 
 const SidebarHeader = React.forwardRef<HTMLDivElement, React.ComponentProps<"div">>(({ className, ...props }, ref) => {
-  return <div ref={ref} data-sidebar="header" className={cn("flex flex-col gap-2 p-2", className)} {...props} />;
+  const { isPinned, togglePin } = useSidebar();
+
+  return (
+    <div ref={ref} data-sidebar="header" className={cn("flex flex-col gap-2 p-2", className)} {...props}>
+      <TooltipProvider delayDuration={0}>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7 justify-self-end"
+              onClick={togglePin}
+              aria-label={isPinned ? "Desafixar menu lateral" : "Fixar menu lateral"}
+            >
+              {isPinned ? <PinOff className="h-4 w-4" /> : <Pin className="h-4 w-4" />}
+              <TooltipContent side="bottom" align="center">
+                {isPinned ? "Desafixar menu" : "Fixar menu"}
+              </TooltipContent>
+            </Button>
+          </TooltipTrigger>
+        </Tooltip>
+      </TooltipProvider>
+    </div>
+  );
 });
 SidebarHeader.displayName = "SidebarHeader";
 

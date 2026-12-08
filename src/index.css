@@ -167,3 +167,33 @@ All colors MUST be HSL.
     scrollbar-color: rgba(122, 180, 255, 0.7) rgba(15, 23, 42, 0.08);
   }
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar,
+  [data-sidebar="sidebar"],
+  [data-sidebar="rail"],
+  [data-sidebar="content"],
+  [data-sidebar="menu-button"],
+  [data-sidebar="menu-sub-button"],
+  .sidebar-menu-button,
+  [data-sidebar="menu-sub"],
+  [data-sidebar="header"],
+  [data-sidebar="footer"] {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  [data-sidebar="rail"] {
+    transition: none !important;
+  }
+
+  [data-state="collapsed"] [data-sidebar="content"],
+  [data-state="expanded"] [data-sidebar="content"] {
+    transition: none !important;
+  }
+
+  .group-data-\[collapsible\=icon\]\:w-0,
+  .group-data-\[collapsible\=icon\]\:w-\[--sidebar-width-icon\] {
+    transition: none !important;
+  }
+}

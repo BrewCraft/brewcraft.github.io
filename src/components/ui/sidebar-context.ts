@@ -8,6 +8,13 @@ export type SidebarContextValue = {
   setOpenMobile: (open: boolean) => void;
   isMobile: boolean;
   toggleSidebar: () => void;
+  isPinned: boolean;
+  setIsPinned: (pinned: boolean) => void;
+  togglePin: () => void;
+  isHovering: boolean;
+  setIsHovering: (hovering: boolean) => void;
+  isHoveringEdge: boolean;
+  setIsHoveringEdge: (hovering: boolean) => void;
 };
 
 export const SidebarContext = React.createContext<SidebarContextValue | null>(null);
