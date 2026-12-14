@@ -20,6 +20,8 @@ export default function Layout({ children }: LayoutProps) {
   const syncStatus = useCloudSyncStatus();
 
   useEffect(() => {
+    if (location.pathname === "/diagnostics") return;
+
     const unregister = registerBrewCraftDeviceBridge();
     const uninitSync = initAutoCloudSync();
     const stopBridges = initDeviceBridges();
@@ -33,7 +35,7 @@ export default function Layout({ children }: LayoutProps) {
       stopBridges();
       window.clearInterval(interval);
     };
-  }, []);
+  }, [location.pathname]);
 
   return (
     <SidebarProvider>

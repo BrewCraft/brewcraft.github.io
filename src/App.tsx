@@ -27,6 +27,7 @@ import AiAssistant from "./components/AiAssistant";
 import FermentationSimulator from "./components/FermentationSimulator";
 import SharingPage from "./components/SharingPage";
 import WaterProfilePage from "./components/WaterProfilePage";
+import DiagnosticsPage from "./components/DiagnosticsPage";
 import NotFound from "./pages/NotFound";
 import { SettingsTheme } from "./lib/settings";
 
@@ -83,6 +84,7 @@ const App = () => (
             <Route path="/water-profile" element={<WaterProfilePage />} />
             <Route path="/organizations" element={<OrganizationsPage />} />
             <Route path="/sharing" element={<SharingPage />} />
+            <Route path="/diagnostics" element={<DiagnosticsPage />} />
             <Route path="/share/recipe/:token" element={<div>Public Recipe Share</div>} />
             <Route path="/share/batch/:token" element={<div>Public Batch Share</div>} />
             {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}

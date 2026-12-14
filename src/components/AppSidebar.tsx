@@ -20,6 +20,7 @@ import {
   Droplets,
   Users,
   Share2,
+  Activity,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { NavLink, useLocation } from "react-router-dom";
@@ -79,6 +80,12 @@ export function AppSidebar() {
     const loadOfflineRelease = async () => {
       setOfflineLoading(true);
       setOfflineError(false);
+
+      if (location.pathname === "/diagnostics") {
+        setOfflineRelease(null);
+        setOfflineLoading(false);
+        return;
+      }
 
       // In standalone mode (file://), use local build timestamp
       if (isStandaloneMode()) {
@@ -158,7 +165,7 @@ export function AppSidebar() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [location.pathname]);
 
   const mainItems = [
     { title: t("Dashboard", "Dashboard"), url: "/", icon: Home },
@@ -180,6 +187,7 @@ export function AppSidebar() {
     { title: t("Compartilhamento", "Sharing"), url: "/sharing", icon: Share2 },
     { title: t("Estilos", "Styles"), url: "/styles", icon: BookOpen },
     { title: t("Relatórios", "Reports"), url: "/reports", icon: BarChart3 },
+    { title: t("Diagnóstico", "Diagnostics"), url: "/diagnostics", icon: Activity },
   ];
 
   const getNavClassName = (path: string) => {
