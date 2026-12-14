@@ -54,6 +54,11 @@ export type CloudSyncConfig = {
   lastSyncStatus: string;
 };
 
+export type CloudSyncSessionState = {
+  accessToken?: string;
+  accountName?: string;
+};
+
 export type GoogleDriveFile = {
   id: string;
   name: string;
@@ -259,7 +264,11 @@ function getProviderEnvName(provider: CloudProvider) {
 
 function getProviderClientId(provider: CloudProvider) {
   const envKey = `VITE_${getProviderEnvName(provider)}_CLIENT_ID`;
-  return (import.meta.env[envKey] ?? "").trim();
+  return normalizeCloudClientId(import.meta.env[envKey]);
+}
+
+export function normalizeCloudClientId(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
 }
 
 function getProviderAccountName(provider: CloudProvider) {
@@ -303,20 +312,7 @@ export function readCloudSyncConfig(provider?: CloudProvider): CloudSyncConfig {
     const migrated = !raw && legacyProvider === targetProvider ? base : raw;
 
     const sessionToken = readProviderSession(targetProvider)?.accessToken ?? "";
-    const fallbackToken = targetProvider === "google-drive" ? "" : typeof migrated?.token === "string" ? migrated.token : "";
-    const token = sessionToken || fallbackToken;
-
-    const config: CloudSyncConfig = {
-      ...defaultCloudSyncConfig,
-      ...(migrated ?? {}),
-      provider: targetProvider,
-      enabled: Boolean(migrated?.enabled),
-      token,
-      folder: typeof migrated?.folder === "string" && migrated.folder.trim() ? migrated.folder : defaultCloudSyncConfig.folder,
-      fileName: typeof migrated?.fileName === "string" && migrated.fileName.trim() ? migrated.fileName : defaultCloudSyncConfig.fileName,
-      lastSyncAt: typeof migrated?.lastSyncAt === "string" ? migrated.lastSyncAt : null,
-      lastSyncStatus: typeof migrated?.lastSyncStatus === "string" ? migrated.lastSyncStatus : defaultCloudSyncConfig.lastSyncStatus,
-    };
+    const config = normalizeCloudSyncConfig(targetProvider, migrated, sessionToken);
 
     if (!raw && legacyProvider === targetProvider && typeof base !== "undefined" && base !== null) {
       localStorage.setItem(getProviderConfigKey(targetProvider), JSON.stringify(config));
@@ -326,6 +322,35 @@ export function readCloudSyncConfig(provider?: CloudProvider): CloudSyncConfig {
   } catch {
     return { ...defaultCloudSyncConfig, provider: targetProvider };
   }
+}
+
+export function normalizeCloudSyncConfig(
+  provider: CloudProvider,
+  stored: Partial<CloudSyncConfig> | null | undefined,
+  sessionToken = "",
+): CloudSyncConfig {
+  const fallbackToken = provider === "google-drive"
+    ? ""
+    : typeof stored?.token === "string"
+      ? stored.token
+      : "";
+  return {
+    ...defaultCloudSyncConfig,
+    ...(stored ?? {}),
+    provider,
+    enabled: Boolean(stored?.enabled),
+    token: sessionToken || fallbackToken,
+    folder: typeof stored?.folder === "string" && stored.folder.trim()
+      ? stored.folder
+      : defaultCloudSyncConfig.folder,
+    fileName: typeof stored?.fileName === "string" && stored.fileName.trim()
+      ? stored.fileName
+      : defaultCloudSyncConfig.fileName,
+    lastSyncAt: typeof stored?.lastSyncAt === "string" ? stored.lastSyncAt : null,
+    lastSyncStatus: typeof stored?.lastSyncStatus === "string"
+      ? stored.lastSyncStatus
+      : defaultCloudSyncConfig.lastSyncStatus,
+  };
 }
 
 export function saveCloudSyncConfig(patch: Partial<CloudSyncConfig>) {
@@ -2288,6 +2313,13 @@ export async function openGoogleDrivePicker(): Promise<GoogleDriveFile | null> {
 export function getProviderConnectionStatus(provider: CloudProvider) {
   const session = readProviderSession(provider);
   const config = readCloudSyncConfig(provider);
+  return deriveCloudProviderConnectionStatus(session, config);
+}
+
+export function deriveCloudProviderConnectionStatus(
+  session: CloudSyncSessionState | null,
+  config: CloudSyncConfig,
+) {
   const hasToken = Boolean(session?.accessToken || config.token);
   const connected = hasToken && (config.enabled || Boolean(session?.accessToken));
   const accountName = session?.accountName ?? (config.enabled && hasToken ? "Conta conectada" : null);
@@ -2295,8 +2327,8 @@ export function getProviderConnectionStatus(provider: CloudProvider) {
   return {
     connected,
     accountName,
-    lastSync: getProviderLastSyncAt(provider),
-    lastSyncStatus: getProviderLastSyncMessage(provider),
+    lastSync: config.lastSyncAt,
+    lastSyncStatus: config.lastSyncStatus || defaultCloudSyncConfig.lastSyncStatus,
   };
 }
 
