@@ -4,8 +4,8 @@ import { defaultEquipment, type Batch, type InventoryItem, type Measurement, typ
 import { getLocale, readSettings } from "./settings";
 import { markLocalMutation } from "./sync-signal";
 
-const KEYS = { recipes: "brewfather-recipes", batches: "brewfather-batches", inventory: "brewfather-inventory" } as const;
-type Key = keyof typeof KEYS;
+export const storeStorageKeys = { recipes: "brewfather-recipes", batches: "brewfather-batches", inventory: "brewfather-inventory" } as const;
+type Key = keyof typeof storeStorageKeys;
 const EVENT = "brewfather-store";
 
 export const uid = () => (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2));
@@ -40,6 +40,17 @@ type CollectionMap = {
   batches: Batch;
   inventory: InventoryItem;
 };
+
+export interface StoreAdapterOptions {
+  defaultCollections?: { [K in Key]: CollectionMap[K][] };
+  onLocalMutation?: () => void;
+  onStoreEvent?: (key: Key) => void;
+}
+
+export interface StoreAdapter {
+  read<K extends Key>(key: K): CollectionMap[K][];
+  write<T>(key: Key, value: T[]): void;
+}
 
 type StoredRecipe = Omit<Recipe, "version" | "versionHistory"> & {
   version?: string;
@@ -80,34 +91,62 @@ function normalizeStoredBatch(batch: Batch): Batch {
   };
 }
 
+export function createStoreAdapter(
+  storage: Pick<Storage, "getItem" | "setItem">,
+  options: StoreAdapterOptions = {},
+): StoreAdapter {
+  const defaultCollections = options.defaultCollections ?? seeds;
+
+  function read<K extends Key>(key: K): CollectionMap[K][] {
+    const raw = storage.getItem(storeStorageKeys[key]);
+    if (raw === null) return defaultCollections[key];
+    try {
+      if (key === "recipes") {
+        const parsed: StoredRecipe[] = JSON.parse(raw);
+        if (!Array.isArray(parsed)) return [];
+        return parsed
+          .filter((recipe) => Boolean(recipe) && typeof recipe === "object" && !Array.isArray(recipe))
+          .map(normalizeStoredRecipe) as CollectionMap[K][];
+      }
+      if (key === "batches") {
+        const parsed: Batch[] = JSON.parse(raw);
+        if (!Array.isArray(parsed)) return [];
+        return parsed
+          .filter((batch) => Boolean(batch) && typeof batch === "object" && !Array.isArray(batch))
+          .map(normalizeStoredBatch) as CollectionMap[K][];
+      }
+      const parsed: InventoryItem[] = JSON.parse(raw);
+      return (Array.isArray(parsed) ? parsed : []) as CollectionMap[K][];
+    } catch {
+      return [];
+    }
+  }
+
+  function write<T>(key: Key, value: T[]): void {
+    storage.setItem(storeStorageKeys[key], JSON.stringify(value));
+    options.onLocalMutation?.();
+    options.onStoreEvent?.(key);
+  }
+
+  return { read, write };
+}
+
+function liveStoreAdapter(): StoreAdapter {
+  return createStoreAdapter(localStorage, {
+    defaultCollections: seeds,
+    onLocalMutation: markLocalMutation,
+    onStoreEvent: (key) => window.dispatchEvent(new CustomEvent(EVENT, { detail: key })),
+  });
+}
+
 export function read<K extends Key>(key: K): CollectionMap[K][];
 export function read<T>(key: Key): T[];
 export function read(key: Key): CollectionMap[Key][] {
-  const raw = localStorage.getItem(KEYS[key]);
-  if (raw === null) return seeds[key];
-  try {
-    if (key === "recipes") {
-      const parsed: StoredRecipe[] = JSON.parse(raw);
-      if (!Array.isArray(parsed)) return [];
-      return parsed
-        .filter((recipe) => Boolean(recipe) && typeof recipe === "object" && !Array.isArray(recipe))
-        .map(normalizeStoredRecipe);
-    }
-    if (key === "batches") {
-      const parsed: Batch[] = JSON.parse(raw);
-      if (!Array.isArray(parsed)) return [];
-      return parsed
-        .filter((batch) => Boolean(batch) && typeof batch === "object" && !Array.isArray(batch))
-        .map(normalizeStoredBatch);
-    }
-    const parsed: InventoryItem[] = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch { return []; }
+  return liveStoreAdapter().read(key);
 }
+
 export function write<T>(key: Key, value: T[]) {
-  localStorage.setItem(KEYS[key], JSON.stringify(value));
-  markLocalMutation();
-  window.dispatchEvent(new CustomEvent(EVENT, { detail: key }));
+  liveStoreAdapter().write(key, value);
 }
 
 function useCollection<K extends Key>(key: K) {

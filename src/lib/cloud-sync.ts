@@ -23,6 +23,9 @@ import {
   deriveAndCacheKey,
   clearSyncKeyCache,
   hasSyncKeyCache,
+  toBase64Url,
+  fromBase64Url,
+  generateSalt,
 } from "./sync-crypto";
 
 // Tipos para chaves de IA criptografadas

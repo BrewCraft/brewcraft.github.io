@@ -45,7 +45,7 @@ function getCachedKey(): CryptoKey | null {
 }
 
 /** Gera salt aleatório criptograficamente seguro */
-function generateSalt(): Uint8Array {
+export function generateSalt(): Uint8Array {
   const salt = new Uint8Array(SALT_LENGTH);
   crypto.getRandomValues(salt);
   return salt;

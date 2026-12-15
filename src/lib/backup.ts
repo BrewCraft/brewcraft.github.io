@@ -1,6 +1,6 @@
 import { read } from "./store";
 import { readSettings, saveSettings } from "./settings";
-import { defaultSettings, normalizeSettings } from "./settings-model";
+import { defaultSettings, normalizeSettings, type AppSettings } from "./settings-model";
 import { markLocalMutation } from "./sync-signal";
 
 export const storageKeys: Record<string, string> = {
@@ -21,9 +21,44 @@ const SENSITIVE_BACKUP_FIELDS = new Set([
   "oauthToken",
   "refreshToken",
   "accessToken",
+  "apiJwtToken",
+  "jwtToken",
   "clientSecret",
   "webhookSecret",
 ]);
+
+type BackupStorage = Pick<Storage, "getItem" | "setItem">;
+
+export interface BackupAdapter {
+  storage: BackupStorage;
+  readCollection: (collection: "recipes" | "batches" | "inventory") => unknown[];
+  writeCollection: (collection: "recipes" | "batches" | "inventory", value: unknown[]) => void;
+  readSettings: () => AppSettings;
+  saveSettings: (settings: AppSettings) => void;
+  markLocalMutation: () => void;
+  dispatchStoreEvent: () => void;
+  createId: () => string;
+  now: () => string;
+}
+
+function liveBackupAdapter(): BackupAdapter {
+  const collectionKeys = {
+    recipes: storageKeys.receitas,
+    batches: storageKeys.lotes,
+    inventory: storageKeys["inventário"],
+  } as const;
+  return {
+    storage: localStorage,
+    readCollection: (collection) => read(collection),
+    writeCollection: (collection, value) => localStorage.setItem(collectionKeys[collection], JSON.stringify(value)),
+    readSettings,
+    saveSettings,
+    markLocalMutation,
+    dispatchStoreEvent: () => window.dispatchEvent(new CustomEvent("brewfather-store")),
+    createId: () => crypto.randomUUID(),
+    now: () => new Date().toISOString(),
+  };
+}
 
 function sanitizeBackupRecord(value: unknown): unknown {
   if (!value || typeof value !== "object") return value;
@@ -49,9 +84,9 @@ function sanitizeFavorites(items: unknown[]): string[] {
   );
 }
 
-export function readCalculatorFavorites(): string[] {
+export function readCalculatorFavorites(storage: Pick<Storage, "getItem"> = localStorage): string[] {
   try {
-    const raw = localStorage.getItem(CALCULATOR_FAVORITES_KEY);
+    const raw = storage.getItem(CALCULATOR_FAVORITES_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? sanitizeFavorites(parsed) : [];
@@ -71,42 +106,41 @@ export function saveCalculatorFavorites(favorites: string[], emit = true): strin
 }
 
 export type BackupData = Record<string, unknown[]>;
-export function readBackupData(): BackupData {
+export function readBackupData(adapter: BackupAdapter = liveBackupAdapter()): BackupData {
   return Object.fromEntries(Object.entries(storageKeys).map(([name, key]) => {
-    if (name === "receitas") return [name, sanitizeBackupRecord(read("recipes")) as unknown[]];
-    if (name === "lotes") return [name, sanitizeBackupRecord(read("batches")) as unknown[]];
-    if (name === "inventário") return [name, sanitizeBackupRecord(read("inventory")) as unknown[]];
+    if (name === "receitas") return [name, sanitizeBackupRecord(adapter.readCollection("recipes")) as unknown[]];
+    if (name === "lotes") return [name, sanitizeBackupRecord(adapter.readCollection("batches")) as unknown[]];
+    if (name === "inventário") return [name, sanitizeBackupRecord(adapter.readCollection("inventory")) as unknown[]];
     try {
-      const value = JSON.parse(localStorage.getItem(key) || "[]");
+      const value = JSON.parse(adapter.storage.getItem(key) || "[]");
       return [name, Array.isArray(value) ? (sanitizeBackupRecord(value) as unknown[]) : []];
     } catch {
       return [name, []];
     }
   }));
 }
-export const makeBackup = () => {
-  const currentSettings = readSettings();
-  // Regra de segurança/privacidade: geminiApiKey e nvidiaApiKey nunca devem constar no JSON exportado
-  const { geminiApiKey: _omittedGeminiKey, nvidiaApiKey: _omittedNvidiaKey, ...safeSettings } = currentSettings;
+export const makeBackup = (adapter: BackupAdapter = liveBackupAdapter()) => {
+  const currentSettings = adapter.readSettings();
+  const safeSettings = sanitizeBackupRecord(currentSettings) as Partial<AppSettings>;
   return {
     app: "brewcraft-web",
     version: 2,
-    exportedAt: new Date().toISOString(),
-    data: readBackupData(),
+    exportedAt: adapter.now(),
+    data: readBackupData(adapter),
     settings: safeSettings,
-    calculatorFavorites: readCalculatorFavorites(),
+    calculatorFavorites: readCalculatorFavorites(adapter.storage),
   };
 };
 export type BackupPayload = ReturnType<typeof makeBackup>;
 const HISTORY = "brewfather-backup-history";
-export function readHistory(): { id: string; label: string; payload: BackupPayload }[] {
-  try { const value = JSON.parse(localStorage.getItem(HISTORY) || "[]"); return Array.isArray(value) ? value : []; } catch { return []; }
+export function readHistory(adapter: BackupAdapter = liveBackupAdapter()): { id: string; label: string; payload: BackupPayload }[] {
+  try { const value = JSON.parse(adapter.storage.getItem(HISTORY) || "[]"); return Array.isArray(value) ? value : []; } catch { return []; }
 }
-export function snapshot(label: string) {
-  const history = [{ id: crypto.randomUUID(), label, payload: makeBackup() }, ...readHistory()].slice(0, 5);
-  localStorage.setItem(HISTORY, JSON.stringify(history));
+export function snapshot(label: string, adapter: BackupAdapter = liveBackupAdapter()) {
+  const history = [{ id: adapter.createId(), label, payload: makeBackup(adapter) }, ...readHistory(adapter)].slice(0, 5);
+  adapter.storage.setItem(HISTORY, JSON.stringify(history));
 }
-export function restoreBackup(value: unknown): number {
+export function restoreBackup(value: unknown, adapter: BackupAdapter = liveBackupAdapter()): number {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Backup inválido");
   const input = value as Record<string, unknown>;
   const data = (input.data ?? input) as Record<string, unknown>;
@@ -117,34 +151,46 @@ export function restoreBackup(value: unknown): number {
     const list = data[name] as unknown[];
     if (list.some(item => !item || typeof item !== "object" || Array.isArray(item))) throw new Error("Backup inválido");
   }
-  snapshot("Antes da restauração");
+  snapshot("Antes da restauração", adapter);
+  const collectionNames = {
+    receitas: "recipes",
+    lotes: "batches",
+    "inventário": "inventory",
+  } as const;
   for (const [name, key] of entries) {
-    localStorage.setItem(key, JSON.stringify(sanitizeBackupRecord(data[name])));
+    const sanitized = sanitizeBackupRecord(data[name]) as unknown[];
+    if (name in collectionNames) {
+      adapter.writeCollection(collectionNames[name as keyof typeof collectionNames], sanitized);
+    } else {
+      adapter.storage.setItem(key, JSON.stringify(sanitized));
+    }
   }
 
   // Restaura configurações preservando integralmente as chaves de API locais do navegador
   if (input.settings && typeof input.settings === "object" && !Array.isArray(input.settings)) {
-    const localSettings = readSettings();
+    const localSettings = adapter.readSettings();
     const localGeminiKey = localSettings.geminiApiKey || "";
     const localNvidiaKey = localSettings.nvidiaApiKey || "";
+    const localApiJwtToken = localSettings.apiJwtToken;
     const normalized = normalizeSettings(input.settings);
     // Preserva as chaves locais contra sobrescrita por chaves de terceiros ou remoção acidental
     normalized.geminiApiKey = localGeminiKey;
     normalized.nvidiaApiKey = localNvidiaKey;
-    saveSettings(normalized);
+    normalized.apiJwtToken = localApiJwtToken;
+    adapter.saveSettings(normalized);
   }
 
   // Restaura favoritos das calculadoras se existirem no backup e forem válidos
   const rawFavs = input.calculatorFavorites ?? (data.calculatorFavorites as unknown);
   if (rawFavs !== undefined) {
     if (Array.isArray(rawFavs) && rawFavs.every(item => typeof item === "string")) {
-      saveCalculatorFavorites(rawFavs, false);
+      adapter.storage.setItem(CALCULATOR_FAVORITES_KEY, JSON.stringify(sanitizeFavorites(rawFavs)));
     }
     // Se a estrutura for inválida, não grava no localStorage para proteger a integridade
   }
 
-  markLocalMutation();
-  window.dispatchEvent(new CustomEvent("brewfather-store"));
+  adapter.markLocalMutation();
+  adapter.dispatchStoreEvent();
   return entries.length;
 }
 export function clearData(options?: { resetSettings?: boolean }) {

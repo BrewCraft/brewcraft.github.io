@@ -216,6 +216,13 @@ function isStandaloneMode(): boolean {
   return typeof window !== "undefined" && window.location.protocol === "file:";
 }
 
+export function isDiagnosticsRoute(): boolean {
+  if (typeof window === "undefined") return false;
+  const pathname = window.location.pathname;
+  const hash = window.location.hash;
+  return pathname === "/diagnostics" || hash === "#/diagnostics" || hash.startsWith("#/diagnostics/");
+}
+
 export function initDeviceBridges(): () => void {
   if (bridgesInitialized) return () => {};
   if (!isBrowserEnvironment()) return () => {};
@@ -294,7 +301,7 @@ export function getConnectedBridgeKinds(): BridgeKind[] {
     .map(([kind]) => kind);
 }
 
-if (typeof window !== "undefined" && !isStandaloneMode()) {
+if (typeof window !== "undefined" && !isStandaloneMode() && !isDiagnosticsRoute()) {
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", () => initDeviceBridges(), { once: true });
   } else {

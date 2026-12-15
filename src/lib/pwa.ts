@@ -1,5 +1,18 @@
 import { Workbox } from "workbox-window";
 import { isDirty, requestReload, onDirtyResolved } from "./dirty-state";
+import {
+  extractServiceWorkerVersion,
+  hasInstallPrompt,
+  inspectPwaRuntime,
+} from "./pwa-diagnostics";
+
+export {
+  extractServiceWorkerVersion,
+  hasBrewCraftCache,
+  hasBrewCraftCacheAvailable,
+  hasInstallPrompt,
+  inspectPwaRuntime,
+} from "./pwa-diagnostics";
 
 let wb: Workbox | null = null;
 let installPromptEvent: BeforeInstallPromptEvent | null = null;
@@ -196,26 +209,28 @@ export async function promptInstall(): Promise<boolean> {
 }
 
 export function isInstallable(): boolean {
-  return installPromptEvent !== null;
+  return hasInstallPrompt(installPromptEvent);
 }
 
 export function isOnline(): boolean {
   if (typeof window === "undefined") return true;
-  return navigator.onLine;
+  return inspectPwaRuntime({
+    online: navigator.onLine,
+    displayModeStandalone: false,
+  }).online;
 }
 
 export function isPWA(): boolean {
   if (typeof window === "undefined") return false;
-  return window.matchMedia("(display-mode: standalone)").matches ||
-         (window.navigator as { standalone?: boolean }).standalone === true;
+  return inspectPwaRuntime({
+    online: navigator.onLine,
+    displayModeStandalone: window.matchMedia("(display-mode: standalone)").matches,
+    legacyStandalone: (window.navigator as { standalone?: boolean }).standalone === true,
+  }).isPwa;
 }
 
 export function getSWVersion(): string | null {
-  if (!swRegistration?.active) return null;
-  // Extract version from script URL if available
-  const url = swRegistration.active.scriptURL;
-  const match = url.match(/sw\.js\?v=([^&]+)/);
-  return match ? match[1] : url;
+  return extractServiceWorkerVersion(swRegistration?.active?.scriptURL);
 }
 
 export const pwa = {
