@@ -455,9 +455,10 @@ export const apiClient = {
   async revokeShareLink(id: string): Promise<ShareLink> { return fetchWithAuth<ShareLink>(`/api/shares/${id}/revoke`, { method: "POST" }); },
 
   async getShareAccess(token: string, password?: string): Promise<ShareAccessResponse> {
-    const search = new URLSearchParams();
-    if (password) search.set("password", password);
-    return fetchWithAuth<ShareAccessResponse>(`/api/shares/access/${token}?${search.toString()}`);
+    return fetchWithAuth<ShareAccessResponse>(`/api/shares/access/${encodeURIComponent(token)}`, {
+      method: "POST",
+      body: JSON.stringify(password ? { password } : {}),
+    });
   },
 
   async addShareComment(shareId: string, text: string): Promise<ShareComment> {

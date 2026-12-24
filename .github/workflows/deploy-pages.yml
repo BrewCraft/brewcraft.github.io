@@ -31,15 +31,13 @@ jobs:
         run: npm ci
 
       - name: Build static app
-        run: |
-          export VITE_GEMINI_API_KEY=$(echo -n "$VITE_GEMINI_API_KEY" | tr -d '\r\n[:space:]')
-          npm run build
+        run: npm run build
         env:
           VITE_DROPBOX_CLIENT_ID: ${{ vars.VITE_DROPBOX_CLIENT_ID }}
           VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID }}
           VITE_ONEDRIVE_CLIENT_ID: ${{ vars.VITE_ONEDRIVE_CLIENT_ID }}
-          VITE_GEMINI_API_KEY: ${{ vars.VITE_GEMINI_API_KEY }}
           VITE_GEMINI_MODEL: ${{ vars.VITE_GEMINI_MODEL }}
+          VITE_NVIDIA_API_URL: ${{ vars.VITE_NVIDIA_API_URL }}
           VITE_OFFLINE_REPO: BrewCraft/brewcraft.github.io
 
       - name: Upload artifact

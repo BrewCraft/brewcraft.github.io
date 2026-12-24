@@ -878,7 +878,8 @@ async function exchangeCodeForToken(
     console.error(`Erro no token exchange do ${provider}:`, {
       status: response.status,
       statusText: response.statusText,
-      data,
+      error: data.error,
+      errorDescription: typeof data.error_description === "string" ? data.error_description.slice(0, 200) : undefined,
     });
     throw new Error(`${errorMsg} (Erro ${response.status})`);
   }

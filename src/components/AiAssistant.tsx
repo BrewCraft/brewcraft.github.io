@@ -38,7 +38,7 @@ import {
 } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { GeminiService, geminiLimiter, type Message, GEMINI_3_LIVE_MODELS, GEMINI_3_FALLBACK_MODELS, DEFAULT_GEMINI_3_MODEL, supportsImages } from "@/lib/gemini";
-import { NvidiaService, NVIDIA_MODEL_LABELS, NVIDIA_KNOWN_MODELS, DEFAULT_NVIDIA_MODEL, type NvidiaModelType } from "@/lib/nvidia";
+import { NvidiaService, NVIDIA_MODEL_LABELS, NVIDIA_KNOWN_MODELS, DEFAULT_NVIDIA_MODEL, NVIDIA_PROXY_AVAILABLE, NVIDIA_UNAVAILABLE_MESSAGE, type NvidiaModelType } from "@/lib/nvidia";
 import { useGeminiLive } from "@/hooks/use-gemini-live";
 import { prepareCopilotTurn, proposeRecipeCreate, proposeRecipeUpdate, proposeInventoryAdd, applyProposal, executeCalculator, extractJsonObject, shouldAllowCopilotMutation, type Proposal } from "@/lib/ai-copilot";
 import { MarkdownContent } from "@/components/MarkdownContent";
@@ -61,7 +61,28 @@ import { read, useInventory, useRecipes, uid } from "@/lib/store";
 import { type Recipe, defaultEquipment, recipeStats, type InventoryItem, type HopUse } from "@/lib/recipe-calc";
 import { fmt } from "@/lib/store";
 import geminiLogo from "../../gemini-svg.svg";
-import nvidiaLogo from "../../nvidia-svg.svg";
+import nvidiaLogo from "../../nvidia.svg";
+
+const GeminiProviderIcon: React.FC<{ className?: string }> = ({ className = "w-5 h-5" }) => (
+  <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+    <defs>
+      <linearGradient id="geminiStarGrad" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stopColor="#1C7ED6" />
+        <stop offset="45%" stopColor="#4E79F5" />
+        <stop offset="75%" stopColor="#8E63F3" />
+        <stop offset="100%" stopColor="#D96570" />
+      </linearGradient>
+    </defs>
+    <path
+      d="M12 2C12.35 7.25 16.75 11.65 22 12C16.75 12.35 12.35 16.75 12 22C11.65 16.75 7.25 12.35 2 12C7.25 11.65 11.65 7.25 12 2Z"
+      fill="url(#geminiStarGrad)"
+    />
+  </svg>
+);
+
+const NvidiaProviderIcon: React.FC<{ className?: string }> = ({ className = "w-5 h-5" }) => (
+  <img src={nvidiaLogo} alt="NVIDIA" className={`${className} object-contain`} />
+);
 
 type AiAction = {
   action: "ADD_INVENTORY" | "CREATE_RECIPE" | "UPDATE_RECIPE" | "UPDATE_SETTING";
@@ -165,12 +186,75 @@ const ApiKeySetupCard: React.FC<{
   testing: boolean;
   showTutorial: boolean;
   onToggleTutorial: () => void;
-}> = ({ currentKey, onSave, onTest, onClose, testing, showTutorial, onToggleTutorial }) => {
+  provider: "gemini" | "nvidia";
+}> = ({ currentKey, onSave, onTest, onClose, testing, showTutorial, onToggleTutorial, provider }) => {
   const [key, setKey] = useState(currentKey);
   const [saved, setSaved] = useState(false);
   const [showKey, setShowKey] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const initialKey = currentKey;
+
+  const providerLabel = provider === "gemini" ? "Gemini" : "NVIDIA";
+  const placeholder = provider === "gemini" ? "Cole sua chave API aqui (ex: AIza...)" : "Cole sua chave API aqui (ex: nvapi-...)";
+  const tutorialTitle = provider === "gemini" ? "Passo a passo para criar sua chave da API Gemini" : "Passo a passo para criar sua chave da API NVIDIA";
+  const tutorialSteps: Array<{ title: string; desc: React.ReactNode }> = provider === "gemini" ? [
+    {
+      title: "Acesse o Google AI Studio",
+      desc: (
+        <>
+          Entre em{" "}
+          <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" className="text-primary underline hover:text-primary/80 inline-flex items-center gap-1">
+            aistudio.google.com/apikey <ExternalLink className="w-3 h-3" />
+          </a>
+        </>
+      ),
+    },
+    { title: "Faça login com sua conta Google", desc: "Use a mesma conta que deseja associar à chave da API." },
+    { title: 'Clique em "Create API Key" (Criar chave da API)', desc: 'Escolha "Create API key in new project" ou selecione um projeto existente.' },
+    {
+      title: "Copie a chave gerada",
+      desc: (
+        <>
+          A chave começa com <code className="bg-muted px-1 rounded">AIza...</code>. Copie e cole no campo acima.
+        </>
+      ),
+    },
+    {
+      title: "(Opcional) Ative o faturamento para cotas maiores",
+      desc: (
+        <>
+          No{" "}
+          <a href="https://console.cloud.google.com/billing" target="_blank" rel="noopener noreferrer" className="text-primary underline hover:text-primary/80 inline-flex items-center gap-1">
+            Google Cloud Console <ExternalLink className="w-3 h-3" />
+          </a>
+          , ative o faturamento no projeto para aumentar os limites de requisições por minuto.
+        </>
+      ),
+    },
+  ] : [
+    {
+      title: "Acesse o NVIDIA NGC",
+      desc: (
+        <>
+          Entre em{" "}
+          <a href="https://ngc.nvidia.com/" target="_blank" rel="noopener noreferrer" className="text-primary underline hover:text-primary/80 inline-flex items-center gap-1">
+            ngc.nvidia.com <ExternalLink className="w-3 h-3" />
+          </a>
+        </>
+      ),
+    },
+    { title: "Faça login ou crie uma conta NVIDIA", desc: "Use sua conta NVIDIA para acessar o catálogo de modelos." },
+    { title: "Vá para API Keys", desc: 'No menu do usuário, selecione "API Keys" ou acesse diretamente a seção de chaves.' },
+    { title: "Crie uma nova chave", desc: 'Clique em "Generate API Key" e dê um nome descritivo para a chave.' },
+    {
+      title: "Copie a chave gerada",
+      desc: (
+        <>
+          A chave começa com <code className="bg-muted px-1 rounded">nvapi-...</code>. Copie e cole no campo acima.
+        </>
+      ),
+    },
+  ];
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -192,173 +276,177 @@ const ApiKeySetupCard: React.FC<{
 
   const hasChanges = key !== initialKey;
 
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      handleSave();
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") {
+      e.preventDefault();
+      e.stopPropagation();
+      e.currentTarget.select();
+    }
+  };
+
   return (
-    <Card className="mb-4 border-primary/50 bg-primary/5 dark:bg-primary/10 animate-slide-in relative">
-      <Button
-        variant="ghost"
-        size="icon"
-        className="absolute top-2 right-2 z-10"
-        onClick={onClose}
-        aria-label="Fechar"
-      >
-        <XCircle className="w-5 h-5 text-muted-foreground hover:text-foreground" />
-      </Button>
-      <CardContent className="p-4 sm:p-6">
-        <div className="flex items-start gap-4">
-          <div className="flex-shrink-0 w-12 h-12 rounded-xl bg-primary/20 flex items-center justify-center">
-            <Key className="w-6 h-6 text-primary" />
-          </div>
-          <div className="flex-1 min-w-0">
-            <h3 className="text-lg font-semibold text-foreground">
-              {initialKey ? "Trocar chave da API Gemini" : "Chave da API Gemini necessária"}
-            </h3>
-            <p className="text-sm text-muted-foreground mt-1">
-              {initialKey
-                ? "Insira a nova chave da API do Google AI Studio. A chave atual será substituída."
-                : "Insira sua chave da API do Google AI Studio para usar o assistente de IA."}
-              A chave é salva localmente no seu navegador e sincronizada com seu Dropbox (se configurado).
-            </p>
-            <div className="mt-4 flex flex-col sm:flex-row gap-3">
-              <div className="flex-1 relative">
-                <Input
-                  ref={inputRef}
-                  type={showKey ? "text" : "password"}
-                  value={key}
-                  onChange={(e) => setKey(e.target.value)}
-                  onKeyDown={(e) => e.key === "Enter" && handleSave()}
-                  placeholder="Cole sua chave API aqui (ex: AIza...)"
-                  className="pr-10"
-                  disabled={testing}
-                />
-                <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1">
-                  {key && (
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      onClick={() => setShowKey(!showKey)}
-                      aria-label={showKey ? "Ocultar chave" : "Mostrar chave"}
-                    >
-                      {showKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </Button>
-                  )}
-                  {key && (
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      onClick={() => setKey("")}
-                      aria-label="Limpar chave"
-                    >
-                      <XCircle className="w-4 h-4" />
-                    </Button>
-                  )}
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/50 backdrop-blur-sm animate-fade-in" onClick={onClose}>
+      <div className="relative w-[92vw] max-w-lg sm:max-w-2xl lg:max-w-3xl max-h-[90vh] overflow-y-auto bg-background rounded-2xl border border-primary/20 shadow-2xl animate-slide-in" onClick={(e) => e.stopPropagation()}>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="absolute top-3 right-3 z-10 h-8 w-8"
+          onClick={onClose}
+          aria-label="Fechar"
+        >
+          <XCircle className="w-5 h-5 text-muted-foreground hover:text-foreground" />
+        </Button>
+        <Card className="border-transparent bg-transparent shadow-none">
+          <CardContent className="p-4 sm:p-5">
+            <div className="flex items-start gap-3 sm:gap-4">
+              <div className="flex-shrink-0 w-11 h-11 rounded-xl bg-primary/15 flex items-center justify-center">
+                {provider === "gemini" ? (
+                  <GeminiProviderIcon className="w-7 h-7" />
+                ) : (
+                  <NvidiaProviderIcon className="w-7 h-7" />
+                )}
+              </div>
+              <div className="flex-1 min-w-0 pr-6">
+                <h3 className="text-lg font-semibold text-foreground">
+                  {initialKey ? `Trocar chave da API ${providerLabel}` : `Chave da API ${providerLabel} necessária`}
+                </h3>
+                <p className="text-sm text-muted-foreground mt-1">
+                  {initialKey
+                    ? `Insira a nova chave da API do ${providerLabel}. A chave atual será substituída.`
+                    : `Insira sua chave da API do ${providerLabel} para usar o assistente de IA.`}
+                  {provider === "nvidia"
+                    ? " A chave é armazenada localmente e enviada à NVIDIA pelo proxy local somente durante npm run dev."
+                    : " A chave é salva localmente no seu navegador e sincronizada com seu Dropbox (se configurado)."}
+                </p>
+                <div className="mt-3 flex flex-col sm:flex-row gap-2.5">
+                  <div className="flex-1 min-w-0 relative">
+                    <Input
+                      ref={inputRef}
+                      type={showKey ? "text" : "password"}
+                      value={key}
+                      onChange={(e) => setKey(e.target.value)}
+                      onKeyDown={handleKeyDown}
+                      placeholder={placeholder}
+                      className={key ? "pr-20" : "pr-3"}
+                      disabled={testing}
+                      autoComplete="off"
+                      spellCheck={false}
+                    />
+                    {key && (
+                      <div className="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center gap-0.5 bg-background/80 rounded">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => setShowKey(!showKey)}
+                          aria-label={showKey ? "Ocultar chave" : "Mostrar chave"}
+                          className="h-7 w-7"
+                        >
+                          {showKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => setKey("")}
+                          aria-label="Limpar chave"
+                          className="h-7 w-7"
+                        >
+                          <XCircle className="w-4 h-4" />
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                  <Button
+                    onClick={handleSave}
+                    disabled={!key.trim() || testing || !hasChanges}
+                    className="whitespace-nowrap shrink-0"
+                  >
+                    {saved ? (
+                      <>
+                        <CheckCircle className="w-4 h-4 mr-2" />
+                        Salvo
+                      </>
+                    ) : (
+                      <>
+                        <Save className="w-4 h-4 mr-2" />
+                        Salvar chave
+                      </>
+                    )}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    onClick={handleTest}
+                    disabled={!key.trim() || testing}
+                    className="whitespace-nowrap shrink-0"
+                  >
+                    {testing ? (
+                      <>
+                        <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                        Testando...
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles className="w-4 h-4 mr-2" />
+                        Testar
+                      </>
+                    )}
+                  </Button>
+                </div>
+                <div className="mt-3 flex items-center gap-3">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={onToggleTutorial}
+                    className="gap-1"
+                  >
+                    <HelpCircle className="w-4 h-4" />
+                    {showTutorial ? "Ocultar tutorial" : "Como criar uma chave"}
+                  </Button>
+                  <span className="text-xs text-muted-foreground">
+                    {provider === "nvidia"
+                      ? "NVIDIA NIM exige o proxy local, disponível somente durante npm run dev."
+                      : "A chave nunca sai do seu navegador, exceto para sincronização criptografada no seu Dropbox."}
+                  </span>
                 </div>
               </div>
-              <Button
-                onClick={handleSave}
-                disabled={!key.trim() || testing || !hasChanges}
-                className="whitespace-nowrap"
-              >
-                {saved ? (
-                  <>
-                    <CheckCircle className="w-4 h-4 mr-2" />
-                    Salvo
-                  </>
-                ) : (
-                  <>
-                    <Save className="w-4 h-4 mr-2" />
-                    Salvar chave
-                  </>
-                )}
-              </Button>
-              <Button
-                variant="outline"
-                onClick={handleTest}
-                disabled={!key.trim() || testing}
-                className="whitespace-nowrap"
-              >
-                {testing ? (
-                  <>
-                    <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                    Testando...
-                  </>
-                ) : (
-                  <>
-                    <Sparkles className="w-4 h-4 mr-2" />
-                    Testar
-                  </>
-                )}
-              </Button>
             </div>
-            <div className="mt-3 flex items-center gap-3">
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={onToggleTutorial}
-                className="gap-1"
-              >
-                <HelpCircle className="w-4 h-4" />
-                {showTutorial ? "Ocultar tutorial" : "Como criar uma chave"}
-              </Button>
-              <span className="text-xs text-muted-foreground">
-                A chave nunca sai do seu navegador, exceto para sincronização criptografada no seu Dropbox.
-              </span>
-            </div>
-          </div>
-        </div>
 
-        {showTutorial && (
-          <div className="mt-6 p-4 bg-muted/50 rounded-xl border animate-fade-in">
-            <h4 className="font-medium mb-3 flex items-center gap-2">
-              <Sparkles className="w-4 h-4" />
-              Passo a passo para criar sua chave da API Gemini
-            </h4>
-            <ol className="space-y-3 text-sm text-muted-foreground">
-              <li className="flex gap-3">
-                <span className="flex-shrink-0 w-6 h-6 rounded-full bg-primary text-primary-foreground text-xs flex items-center justify-center font-medium">1</span>
-                <div>
-                  <p className="font-medium">Acesse o Google AI Studio</p>
-                  <p>Entre em <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" className="text-primary underline hover:text-primary/80 flex items-center gap-1">aistudio.google.com/apikey <ExternalLink className="w-3 h-3" /></a></p>
+            {showTutorial && (
+              <div className="mt-4 p-3.5 bg-muted/50 rounded-xl border animate-fade-in">
+                <h4 className="font-medium mb-2.5 flex items-center gap-2 text-sm">
+                  <Sparkles className="w-4 h-4" />
+                  {tutorialTitle}
+                </h4>
+                <ol className="grid grid-cols-1 md:grid-cols-2 gap-3 text-sm text-muted-foreground">
+                  {tutorialSteps.map((step, idx) => (
+                    <li key={idx} className="flex gap-2.5 min-w-0">
+                      <span className="flex-shrink-0 w-6 h-6 rounded-full bg-primary text-primary-foreground text-xs flex items-center justify-center font-medium">{idx + 1}</span>
+                      <div className="min-w-0 break-words">
+                        <p className="font-medium text-foreground">{step.title}</p>
+                        <p className="text-xs leading-relaxed">{step.desc}</p>
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+                <div className="mt-3 p-2.5 bg-amber-50/50 dark:bg-amber-950/20 border border-amber-200/50 dark:border-amber-800/50 rounded-lg">
+                  <p className="text-xs text-amber-800 dark:text-amber-200 flex items-center gap-1.5">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                    Não compartilhe sua chave da API publicamente. Ela dá acesso à sua cota e pode gerar custos.
+                  </p>
                 </div>
-              </li>
-              <li className="flex gap-3">
-                <span className="flex-shrink-0 w-6 h-6 rounded-full bg-primary text-primary-foreground text-xs flex items-center justify-center font-medium">2</span>
-                <div>
-                  <p className="font-medium">Faça login com sua conta Google</p>
-                  <p>Use a mesma conta que deseja associar à chave da API.</p>
-                </div>
-              </li>
-              <li className="flex gap-3">
-                <span className="flex-shrink-0 w-6 h-6 rounded-full bg-primary text-primary-foreground text-xs flex items-center justify-center font-medium">3</span>
-                <div>
-                  <p className="font-medium">Clique em "Create API Key" (Criar chave da API)</p>
-                  <p>Escolha "Create API key in new project" ou selecione um projeto existente.</p>
-                </div>
-              </li>
-              <li className="flex gap-3">
-                <span className="flex-shrink-0 w-6 h-6 rounded-full bg-primary text-primary-foreground text-xs flex items-center justify-center font-medium">4</span>
-                <div>
-                  <p className="font-medium">Copie a chave gerada</p>
-                  <p>A chave começa com <code className="bg-muted px-1 rounded">AIza...</code>. Copie e cole no campo acima.</p>
-                </div>
-              </li>
-              <li className="flex gap-3">
-                <span className="flex-shrink-0 w-6 h-6 rounded-full bg-primary text-primary-foreground text-xs flex items-center justify-center font-medium">5</span>
-                <div>
-                  <p className="font-medium">(Opcional) Ative o faturamento para cotas maiores</p>
-                  <p>No <a href="https://console.cloud.google.com/billing" target="_blank" rel="noopener noreferrer" className="text-primary underline hover:text-primary/80 flex items-center gap-1">Google Cloud Console <ExternalLink className="w-3 h-3" /></a>, ative o faturamento no projeto para aumentar os limites de requisições por minuto.</p>
-                </div>
-              </li>
-            </ol>
-            <div className="mt-4 p-3 bg-amber-50/50 dark:bg-amber-950/20 border border-amber-200/50 dark:border-amber-800/50 rounded-lg">
-              <p className="text-xs text-amber-800 dark:text-amber-200 flex items-center gap-1">
-                <AlertCircle className="w-3 h-3" />
-                <strong>Dica:</strong> O plano gratuito tem limite de 60 requisições/minuto. Se receber erro 429, aguarde alguns segundos ou ative o faturamento.
-              </p>
-            </div>
-          </div>
-        )}
-      </CardContent>
-    </Card>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+    </div>
   );
 };
 
@@ -368,12 +456,18 @@ const ModelSelector: React.FC<{
   provider: "gemini" | "nvidia";
 }> = ({ model, onChange, provider }) => {
   const options = provider === "gemini" ? GEMINI_MODEL_OPTIONS : NVIDIA_KNOWN_MODELS;
+  const renderIcon = (sizeClass: string) =>
+    provider === "gemini" ? (
+      <GeminiProviderIcon className={`${sizeClass} shrink-0`} />
+    ) : (
+      <NvidiaProviderIcon className={`${sizeClass} shrink-0`} />
+    );
   return (
     <div className="flex items-center gap-1.5">
       <Select value={model} onValueChange={onChange}>
         <SelectTrigger className="h-9 min-w-[190px] max-w-[240px] text-xs font-medium gap-2">
           <div className="flex items-center gap-2 truncate">
-            <Brain className="w-4 h-4 text-primary shrink-0" />
+            {renderIcon("w-4 h-4")}
             <span className="truncate">{MODEL_LABELS[model] || model}</span>
           </div>
         </SelectTrigger>
@@ -381,7 +475,7 @@ const ModelSelector: React.FC<{
           {options.map((m) => (
             <SelectItem key={m} value={m} className="text-xs py-2 cursor-pointer">
               <div className="flex items-center gap-2">
-                <Brain className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                {renderIcon("w-3.5 h-3.5")}
                 <span>{MODEL_LABELS[m] || m}</span>
               </div>
             </SelectItem>
@@ -401,7 +495,6 @@ const KeyManagementButton: React.FC<{
   showKeySetup: boolean;
 }> = ({ apiKey, provider, onChangeKey, onTestKey, testing, showKeySetup }) => {
   const providerLabel = provider === "gemini" ? "Gemini" : "NVIDIA";
-  const providerIcon = provider === "gemini" ? geminiLogo : nvidiaLogo;
   return (
     <TooltipProvider>
       <Tooltip>
@@ -445,6 +538,7 @@ export default function AiAssistant() {
   const [pendingProposal, setPendingProposal] = useState<Proposal | null>(null);
   const [proposalError, setProposalError] = useState<string | null>(null);
   const [showKeyTutorial, setShowKeyTutorial] = useState(false);
+  const [keyModalDismissed, setKeyModalDismissed] = useState(false);
   const [testingKey, setTestingKey] = useState(false);
   const [showProviderSelector, setShowProviderSelector] = useState(false);
 
@@ -461,7 +555,7 @@ export default function AiAssistant() {
 
   const aiProvider = settings.aiProvider || "gemini";
   const apiKey = aiProvider === "gemini"
-    ? (settings.geminiApiKey || import.meta.env.VITE_GEMINI_API_KEY || "")
+    ? (settings.geminiApiKey || "")
     : settings.nvidiaApiKey;
   const selectedModel = aiProvider === "gemini"
     ? (settings.geminiModel || DEFAULT_GEMINI_3_MODEL)
@@ -649,6 +743,8 @@ export default function AiAssistant() {
     } else {
       saveSettingsHook({ nvidiaApiKey: key });
     }
+    setShowKeyTutorial(false);
+    setKeyModalDismissed(false);
     toast({ title: "Chave salva", description: "Sua chave da API foi salva e sincronizada." });
   }, [saveSettingsHook, toast, aiProvider]);
 
@@ -688,21 +784,28 @@ export default function AiAssistant() {
   const handleSend = async (event?: React.FormEvent<HTMLFormElement>) => {
     event?.preventDefault();
 
+    if (aiProvider === "nvidia" && !NVIDIA_PROXY_AVAILABLE) {
+      toast({ title: "NVIDIA NIM indisponível", description: NVIDIA_UNAVAILABLE_MESSAGE, variant: "destructive" });
+      return;
+    }
+
     if (isRecording) {
       recognitionRef.current?.stop();
       recognitionRef.current = null;
       setIsRecording(false);
     }
 
-    if (!input.trim() && !selectedImage) return;
     if (!apiKey) {
+      setKeyModalDismissed(false);
+      setShowKeyTutorial(true);
       toast({
         title: "API Key não configurada",
-        description: `Insira sua chave da API ${aiProvider === "gemini" ? "Gemini" : "NVIDIA"} no painel acima para usar o assistente.`,
-        variant: "destructive",
+        description: `Insira sua chave da API ${aiProvider === "gemini" ? "Gemini" : "NVIDIA"} para usar o assistente.`,
       });
       return;
     }
+
+    if (!input.trim() && !selectedImage) return;
 
     // NVIDIA não suporta imagens - bloquear envio
     if (selectedImage && aiProvider === "nvidia") {
@@ -1143,6 +1246,8 @@ export default function AiAssistant() {
     setProposalError(null);
   }, [pendingProposal, messages, activeChatId, persistChatHistory]);
 
+  const isKeyModalOpen = (aiProvider === "gemini" || NVIDIA_PROXY_AVAILABLE) && (showKeyTutorial || (!apiKey && !keyModalDismissed));
+
   // Escape key to dismiss proposals and API key card
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -1151,14 +1256,15 @@ export default function AiAssistant() {
           rejectProposal();
         } else if (proposalError) {
           setProposalError(null);
-        } else if (showKeyTutorial) {
+        } else if (isKeyModalOpen) {
           setShowKeyTutorial(false);
+          setKeyModalDismissed(true);
         }
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [pendingProposal, proposalError, showKeyTutorial, rejectProposal]);
+  }, [pendingProposal, proposalError, isKeyModalOpen, rejectProposal]);
 
   const applyAiAction = (content: string) => {
     const obj = extractJsonObject(content);
@@ -1171,7 +1277,7 @@ export default function AiAssistant() {
     <div className="flex flex-col h-[calc(100vh-120px)] max-w-4xl mx-auto">
       <style>{`
         @keyframes slide-in {
-          from { opacity: 0; transform: translateY(-10px); }
+          from { opacity: 0; transform: translateY(-4px); }
           to { opacity: 1; transform: translateY(0); }
         }
         @keyframes slide-up {
@@ -1193,18 +1299,34 @@ export default function AiAssistant() {
       `}</style>
 
       <div className="mb-4 flex w-full flex-col flex-wrap items-start justify-between gap-4 md:flex-row md:items-center">
-        <div className="flex w-full flex-row flex-wrap items-center gap-2 md:w-auto">
-          <img src={aiProvider === "gemini" ? geminiLogo : nvidiaLogo} alt="Assistente IA" className="w-16 h-16 object-contain" />
+        <div className="flex w-full flex-row flex-wrap items-center gap-3 md:w-auto">
+          <img src={geminiLogo} alt="Assistente IA" className="w-16 h-16 object-contain" />
           <div>
             <h1 className="text-2xl font-bold">Assistente IA</h1>
-            <div className="flex items-center gap-2 mt-1">
-              <Select value={aiProvider} onValueChange={v => saveSettingsHook({ aiProvider: v as "gemini" | "nvidia" })} className="w-36">
-                <SelectTrigger className="h-8 text-xs">
+            <div className="flex items-center gap-2 mt-1.5">
+              <Select
+                value={aiProvider}
+                onValueChange={(v) => {
+                  setKeyModalDismissed(false);
+                  saveSettingsHook({ aiProvider: v as "gemini" | "nvidia" });
+                }}
+              >
+                <SelectTrigger className="h-10 min-w-[220px] sm:w-56 rounded-lg border-primary/30 bg-background/90 px-3 text-sm font-medium shadow-sm hover:border-primary/60 transition-colors">
                   <SelectValue />
                 </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="gemini">Gemini (Google)</SelectItem>
-                  <SelectItem value="nvidia">NVIDIA NIM</SelectItem>
+                <SelectContent align="start" className="max-h-72">
+                  <SelectItem value="gemini" className="py-2.5">
+                    <span className="flex items-center gap-2.5">
+                      <GeminiProviderIcon className="w-5 h-5 shrink-0" />
+                      <span>Gemini (Google)</span>
+                    </span>
+                  </SelectItem>
+                  <SelectItem value="nvidia" disabled={!NVIDIA_PROXY_AVAILABLE} className="py-2.5">
+                    <span className="flex items-center gap-2.5">
+                      <NvidiaProviderIcon className="w-5 h-5 shrink-0" />
+                      <span>NVIDIA NIM{!NVIDIA_PROXY_AVAILABLE ? " (backend não configurado)" : ""}</span>
+                    </span>
+                  </SelectItem>
                 </SelectContent>
               </Select>
               {fallbackOccurred && (
@@ -1216,12 +1338,12 @@ export default function AiAssistant() {
           </div>
         </div>
         <div className="flex w-full flex-row flex-wrap gap-2 md:w-auto">
-          <ModelSelector
+          {(aiProvider === "gemini" || NVIDIA_PROXY_AVAILABLE) && <ModelSelector
             model={selectedModel}
             onChange={(m) => saveSettingsHook(aiProvider === "gemini" ? { geminiModel: m } : { nvidiaModel: m })}
             provider={aiProvider}
-          />
-          {apiKey && (
+          />}
+          {apiKey && (aiProvider === "gemini" || NVIDIA_PROXY_AVAILABLE) && (
             <KeyManagementButton
               apiKey={apiKey}
               provider={aiProvider}
@@ -1252,15 +1374,24 @@ export default function AiAssistant() {
         </div>
       </div>
 
-      {(!apiKey || showKeyTutorial) && (
+      {aiProvider === "nvidia" && !NVIDIA_PROXY_AVAILABLE && (
+        <div role="status" className="mb-4 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-muted-foreground">
+          {NVIDIA_UNAVAILABLE_MESSAGE}
+        </div>
+      )}
+      {isKeyModalOpen && (
         <ApiKeySetupCard
           currentKey={apiKey}
           onSave={handleSaveKey}
           onTest={handleTestKey}
-          onClose={() => setShowKeyTutorial(false)}
+          onClose={() => {
+            setShowKeyTutorial(false);
+            setKeyModalDismissed(true);
+          }}
           testing={testingKey}
           showTutorial={showKeyTutorial}
           onToggleTutorial={() => setShowKeyTutorial(!showKeyTutorial)}
+          provider={aiProvider}
         />
       )}
 
@@ -1347,7 +1478,7 @@ export default function AiAssistant() {
            <ScrollArea className="flex-1 min-h-0 p-4" ref={scrollRef}>
              {messages.length === 0 ? (
                <div className="flex flex-col items-center justify-center h-full text-center space-y-4 pt-12">
-                 <img src={aiProvider === "gemini" ? geminiLogo : nvidiaLogo} alt="Assistente IA" className="w-20 h-20 object-contain opacity-20" />
+                 <img src={geminiLogo} alt="Assistente IA" className="w-20 h-20 object-contain opacity-20" />
                  <div>
                    <p className="text-xl font-medium text-muted-foreground">Como posso ajudar na sua brassagem hoje?</p>
                    <p className="text-sm text-muted-foreground max-w-xs mx-auto">
@@ -1366,7 +1497,7 @@ export default function AiAssistant() {
                      <div key={i} className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}>
                        <div className={`flex gap-3 max-w-[85%] ${m.role === "user" ? "flex-row-reverse" : "flex-row"}`}>
                          <div className={`mt-1 p-2 rounded-full h-fit ${m.role === "user" ? "bg-primary text-primary-foreground" : "bg-muted"}`}>
-                           {m.role === "user" ? <User className="w-4 h-4" /> : <img src={aiProvider === "gemini" ? geminiLogo : nvidiaLogo} alt="Assistente IA" className="w-10 h-10 object-contain" />}
+                           {m.role === "user" ? <User className="w-4 h-4" /> : <img src={geminiLogo} alt="Assistente IA" className="w-10 h-10 object-contain" />}
                          </div>
                         <div className="space-y-2">
                           <div className={`p-3 rounded-2xl ${
@@ -1419,7 +1550,7 @@ export default function AiAssistant() {
                    <div className="flex justify-start">
                      <div className="flex gap-3 max-w-[85%]">
                        <div className="mt-1 p-2 rounded-full bg-muted h-fit">
-                         <img src={aiProvider === "gemini" ? geminiLogo : nvidiaLogo} alt="Assistente IA" className="w-10 h-10 object-contain" />
+                         <img src={geminiLogo} alt="Assistente IA" className="w-10 h-10 object-contain" />
                        </div>
                        <div className="bg-white dark:bg-slate-800 border rounded-2xl rounded-tl-none p-4 shadow-sm">
                          <Loader2 className="w-5 h-5 animate-spin text-primary" />
@@ -1472,51 +1603,160 @@ export default function AiAssistant() {
                 {proposalError && <p className="text-sm text-destructive">{proposalError}</p>}
                 {pendingProposal && (
                   <>
-                    <div>
-                      <p className="font-medium">Ingredientes/itens afetados</p>
-                      <p className="text-muted-foreground">{pendingProposal.affectedIngredients.length ? pendingProposal.affectedIngredients.join(", ") : "—"}</p>
-                    </div>
-                    {pendingProposal.kind !== "ADD_INVENTORY" && (() => {
+                    {(() => {
                       const p = pendingProposal;
-                      const rows: [string, string, string][] = [
-                        ["Receita", p.before?.name || "—", p.after.name],
-                        ["OG", p.before ? fmt(p.before.results.og, 3) : "—", fmt(p.after.results.og, 3)],
-                        ["FG", p.before ? fmt(p.before.results.fg, 3) : "—", fmt(p.after.results.fg, 3)],
-                        ["ABV", p.before ? `${fmt(p.before.results.abv)}%` : "—", `${fmt(p.after.results.abv)}%`],
-                        ["IBU", p.before ? fmt(p.before.results.ibu, 1) : "—", fmt(p.after.results.ibu, 1)],
-                        ["EBC/SRM", p.before ? `${fmt(p.before.results.ebc, 1)} / ${fmt(p.before.results.srm, 1)}` : "—", `${fmt(p.after.results.ebc, 1)} / ${fmt(p.after.results.srm, 1)}`],
-                        ["Volume (L)", p.before ? String(p.before.batchSizeL) : "—", String(p.after.batchSizeL)],
-                        ["Eficiência", p.before ? `${p.before.efficiency}%` : "—", `${p.after.efficiency}%`],
-                      ];
+                      // Type guard for proposals with affectedIngredients (top-level array)
+                      const hasAffectedIngredients = (
+                        proposal: typeof pendingProposal
+                      ): proposal is
+                        | import("@/lib/ai-copilot").RecipeProposal
+                        | import("@/lib/ai-copilot").InventoryProposal => {
+                        return (
+                          proposal.kind === "CREATE_RECIPE" ||
+                          proposal.kind === "UPDATE_RECIPE" ||
+                          proposal.kind === "ADD_INVENTORY"
+                        );
+                      };
+
+                      // Type guard for proposals with top-level before/after
+                      const hasBeforeAfter = (
+                        proposal: typeof pendingProposal
+                      ): proposal is
+                        | import("@/lib/ai-copilot").RecipeProposal
+                        | import("@/lib/ai-copilot").InventoryProposal => {
+                        return (
+                          proposal.kind === "CREATE_RECIPE" ||
+                          proposal.kind === "UPDATE_RECIPE" ||
+                          proposal.kind === "ADD_INVENTORY"
+                        );
+                      };
+
+                      // Type guard for proposals with warnings
+                      const hasWarnings = (
+                        proposal: typeof pendingProposal
+                      ): proposal is
+                        | import("@/lib/ai-copilot").RecipeProposal
+                        | import("@/lib/ai-copilot").InventoryProposal => {
+                        return (
+                          proposal.kind === "CREATE_RECIPE" ||
+                          proposal.kind === "UPDATE_RECIPE" ||
+                          proposal.kind === "ADD_INVENTORY"
+                        );
+                      };
+
+                      // Type guard for RecipeProposal specifically
+                      const isRecipeProposal = (
+                        proposal: typeof pendingProposal
+                      ): proposal is import("@/lib/ai-copilot").RecipeProposal => {
+                        return (
+                          proposal.kind === "CREATE_RECIPE" ||
+                          proposal.kind === "UPDATE_RECIPE"
+                        );
+                      };
+
                       return (
                         <>
-                          <div className="overflow-x-auto">
-                            <table className="w-full text-xs border border-border rounded-md">
-                              <thead className="bg-muted/50"><tr><th className="text-left p-2">Métrica</th><th className="text-left p-2">Antes</th><th className="text-left p-2">Depois</th></tr></thead>
-                              <tbody>
-                                {rows.map(([k, a, b]) => (<tr key={k} className="border-t border-border"><td className="p-2 font-medium">{k}</td><td className="p-2">{a}</td><td className="p-2">{b}</td></tr>))}
-                              </tbody>
-                            </table>
-                          </div>
-                          <div className="text-xs text-muted-foreground space-y-1">
-                            <p><b>Fermentáveis:</b> {p.after.fermentables.map((f) => `${f.kg} kg ${f.name}`).join("; ") || "—"}</p>
-                            <p><b>Lúpulos:</b> {p.after.hops.map((h) => `${h.grams} g ${h.name} (${h.use}${h.minutes ? ` ${h.minutes}min` : ""})`).join("; ") || "—"}</p>
-                            <p><b>Leveduras:</b> {p.after.yeasts.map((y) => `${y.packs}x ${y.name}`).join("; ") || "—"}</p>
-                            {p.after.miscs?.length ? <p><b>Outros:</b> {p.after.miscs.map((m) => `${m.amount} ${m.unit} ${m.name}`).join("; ")}</p> : null}
-                          </div>
-                          {p.inventoryCheck?.some((x) => x.missing > 0) && (
-                            <div className="text-xs text-amber-700 dark:text-amber-300"><b>Faltas no estoque (respeitando quantidades disponíveis):</b> {p.inventoryCheck.filter((x) => x.missing > 0).map((x) => `${x.name}: faltam ${fmt(x.missing, 2)} ${x.unit}`).join("; ")}</div>
+                          {hasAffectedIngredients(p) && (
+                            <div>
+                              <p className="font-medium">Ingredientes/itens afetados</p>
+                              <p className="text-muted-foreground">
+                                {p.affectedIngredients.length
+                                  ? p.affectedIngredients.join(", ")
+                                  : "—"}
+                              </p>
+                            </div>
                           )}
+                          {hasBeforeAfter(p) && p.kind !== "ADD_INVENTORY" && (() => {
+                            const rows: [string, string, string][] = [
+                              ["Receita", p.before?.name || "—", p.after.name],
+                              ["OG", p.before ? fmt(p.before.results.og, 3) : "—", fmt(p.after.results.og, 3)],
+                              ["FG", p.before ? fmt(p.before.results.fg, 3) : "—", fmt(p.after.results.fg, 3)],
+                              ["ABV", p.before ? `${fmt(p.before.results.abv)}%` : "—", `${fmt(p.after.results.abv)}%`],
+                              ["IBU", p.before ? fmt(p.before.results.ibu, 1) : "—", fmt(p.after.results.ibu, 1)],
+                              ["EBC/SRM", p.before ? `${fmt(p.before.results.ebc, 1)} / ${fmt(p.before.results.srm, 1)}` : "—", `${fmt(p.after.results.ebc, 1)} / ${fmt(p.after.results.srm, 1)}`],
+                              ["Volume (L)", p.before ? String(p.before.batchSizeL) : "—", String(p.after.batchSizeL)],
+                              ["Eficiência", p.before ? `${p.before.efficiency}%` : "—", `${p.after.efficiency}%`],
+                            ];
+                            return (
+                              <>
+                                <div className="overflow-x-auto">
+                                  <table className="w-full text-xs border border-border rounded-md">
+                                    <thead className="bg-muted/50">
+                                      <tr>
+                                        <th className="text-left p-2">Métrica</th>
+                                        <th className="text-left p-2">Antes</th>
+                                        <th className="text-left p-2">Depois</th>
+                                      </tr>
+                                    </thead>
+                                    <tbody>
+                                      {rows.map(([k, a, b]) => (
+                                        <tr key={k} className="border-t border-border">
+                                          <td className="p-2 font-medium">{k}</td>
+                                          <td className="p-2">{a}</td>
+                                          <td className="p-2">{b}</td>
+                                        </tr>
+                                      ))}
+                                    </tbody>
+                                  </table>
+                                </div>
+                                {isRecipeProposal(p) && (
+                                  <div className="text-xs text-muted-foreground space-y-1">
+                                    <p>
+                                      <b>Fermentáveis:</b>{" "}
+                                      {p.after.fermentables.map((f) => `${f.kg} kg ${f.name}`).join("; ") || "—"}
+                                    </p>
+                                    <p>
+                                      <b>Lúpulos:</b>{" "}
+                                      {p.after.hops
+                                        .map((h) => `${h.grams} g ${h.name} (${h.use}${h.minutes ? ` ${h.minutes}min` : ""})`)
+                                        .join("; ") || "—"}
+                                    </p>
+                                    <p>
+                                      <b>Leveduras:</b>{" "}
+                                      {p.after.yeasts.map((y) => `${y.packs}x ${y.name}`).join("; ") || "—"}
+                                    </p>
+                                    {p.after.miscs?.length ? (
+                                      <p>
+                                        <b>Outros:</b>{" "}
+                                        {p.after.miscs.map((m) => `${m.amount} ${m.unit} ${m.name}`).join("; ")}
+                                      </p>
+                                    ) : null}
+                                  </div>
+                                )}
+                                {isRecipeProposal(p) && p.inventoryCheck?.some((x) => x.missing > 0) && (
+                                  <div className="text-xs text-amber-700 dark:text-amber-300">
+                                    <b>Faltas no estoque (respeitando quantidades disponíveis):</b>{" "}
+                                    {p.inventoryCheck
+                                      .filter((x) => x.missing > 0)
+                                      .map((x) => `${x.name}: faltam ${fmt(x.missing, 2)} ${x.unit}`)
+                                      .join("; ")}
+                                  </div>
+                                )}
+                              </>
+                            );
+                          })(                          )}
+                          {hasBeforeAfter(p) && p.kind === "ADD_INVENTORY" && (
+                            <div className="text-xs space-y-1">
+                              <p>
+                                <b>Antes:</b>{" "}
+                                {p.before
+                                  ? `${p.before.amount} ${p.before.unit} ${p.before.name}`
+                                  : "Item novo"}
+                              </p>
+                              <p>
+                                <b>Depois:</b>{" "}
+                                {p.after.amount} {p.after.unit} {p.after.name}
+                              </p>
+                            </div>
+                          )}
+                          {hasWarnings(p) && p.warnings?.length ? (
+                            <div className="text-xs text-amber-700">
+                              Avisos: {p.warnings.join("; ")}
+                            </div>
+                          ) : null}
                         </>
                       );
                     })()}
-                    {pendingProposal.kind === "ADD_INVENTORY" && (
-                      <div className="text-xs space-y-1">
-                        <p><b>Antes:</b> {pendingProposal.before ? `${pendingProposal.before.amount} ${pendingProposal.before.unit} ${pendingProposal.before.name}` : "Item novo"}</p>
-                        <p><b>Depois:</b> {pendingProposal.after.amount} {pendingProposal.after.unit} {pendingProposal.after.name}</p>
-                      </div>
-                    )}
-                    {pendingProposal.warnings?.length ? <div className="text-xs text-amber-700">Avisos: {pendingProposal.warnings.join("; ")}</div> : null}
                   </>
                 )}
               </div>
@@ -1601,11 +1841,11 @@ export default function AiAssistant() {
               <Input
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
-                placeholder={apiKey ? "Pergunte sobre sua cerveja..." : "Configure a chave da API para começar"}
-                disabled={isLoading || !apiKey}
+                placeholder={apiKey ? "Pergunte sobre sua cerveja..." : `Pergunte sobre sua cerveja (pedirá a chave ${aiProvider === "gemini" ? "Gemini" : "NVIDIA"})...`}
+                disabled={isLoading}
                 className="flex-1"
               />
-              <Button type="submit" disabled={isLoading || (!input.trim() && !selectedImage) || !apiKey}>
+              <Button type="submit" disabled={isLoading || (Boolean(apiKey) && !input.trim() && !selectedImage)}>
                 <Send className="w-5 h-5" />
               </Button>
             </div>

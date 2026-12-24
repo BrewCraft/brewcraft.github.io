@@ -365,7 +365,11 @@ export class GeminiService {
           i--; // one single retry on the same model
           continue;
         }
-        console.error(`Gemini API Error (${modelName}):`, error);
+        console.error(`Gemini API Error (${modelName}):`, {
+          classification,
+          status: lastError.status ?? lastError.statusCode,
+          message: typeof lastError.message === "string" ? lastError.message.slice(0, 200) : "Erro desconhecido",
+        });
         throw lastError;
       }
     }

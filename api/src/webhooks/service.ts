@@ -177,27 +177,54 @@ export class WebhookService {
       return { success: true, responseCode: existing.statusCode as number };
     }
 
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 10000);
+    const maxRedirects = 3;
+
     try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 10000);
+      let currentUrl = webhook.url;
+      let response: Response | null = null;
 
-      const response = await fetch(webhook.url, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-Webhook-Id": webhook.id,
-          "X-Webhook-Event": payload.type,
-          "X-Webhook-Signature": signature,
-          "X-Webhook-Timestamp": timestamp,
-          "X-Idempotency-Key": idempotencyKey,
-          "User-Agent": "BrewCraft-Webhooks/1.0",
-        },
-        body: payloadString,
-        signal: controller.signal,
-        redirect: "follow",
-      });
+      for (let hop = 0; hop <= maxRedirects; hop += 1) {
+        const validation = await resolveAndValidateUrl(currentUrl);
+        if (!validation.valid) {
+          return { success: false, error: `Blocked webhook URL: ${validation.error}` };
+        }
 
-      clearTimeout(timeoutId);
+        response = await fetch(currentUrl, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Webhook-Id": webhook.id,
+            "X-Webhook-Event": payload.type,
+            "X-Webhook-Signature": signature,
+            "X-Webhook-Timestamp": timestamp,
+            "X-Idempotency-Key": idempotencyKey,
+            "User-Agent": "BrewCraft-Webhooks/1.0",
+          },
+          body: payloadString,
+          signal: controller.signal,
+          redirect: "manual",
+        });
+
+        if ([301, 302, 303, 307, 308].includes(response.status)) {
+          if (hop === maxRedirects) {
+            return { success: false, responseCode: response.status, error: "Too many redirects" };
+          }
+          const location = response.headers.get("location");
+          if (!location) {
+            return { success: false, responseCode: response.status, error: "Redirect response missing Location header" };
+          }
+          currentUrl = new URL(location, currentUrl).toString();
+          continue;
+        }
+
+        break;
+      }
+
+      if (!response) {
+        return { success: false, error: "No response received" };
+      }
 
       const responseBody = await response.text().catch(() => "");
 
@@ -211,6 +238,8 @@ export class WebhookService {
     } catch (err) {
       const error = err instanceof Error ? err.message : "Unknown error";
       return { success: false, error };
+    } finally {
+      clearTimeout(timeoutId);
     }
   }
 

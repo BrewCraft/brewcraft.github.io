@@ -8,7 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Globe, Palette, Calculator, SlidersHorizontal, Ruler, Calendar, Beaker, Save, Package, Thermometer, FlaskConical, Brain, Key, Sparkles, Loader2, CheckCircle, AlertCircle } from "lucide-react";
 import { useSettings } from "@/lib/settings";
 import { measurementOptions, type AppSettings, type AiProvider } from "@/lib/settings-model";
-import { NVIDIA_MODEL_LABELS, NVIDIA_KNOWN_MODELS, DEFAULT_NVIDIA_MODEL } from "@/lib/nvidia";
+import { NVIDIA_MODEL_LABELS, NVIDIA_KNOWN_MODELS, DEFAULT_NVIDIA_MODEL, NVIDIA_PROXY_AVAILABLE, NVIDIA_UNAVAILABLE_MESSAGE } from "@/lib/nvidia";
 import { useToast } from "@/hooks/use-toast";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -30,7 +30,7 @@ export default function SettingsPreferences() {
     try {
       if (provider === "gemini") {
         const { GeminiService } = await import("@/lib/gemini");
-        const key = s.geminiApiKey || import.meta.env.VITE_GEMINI_API_KEY || "";
+        const key = s.geminiApiKey || "";
         if (!key) throw new Error("Chave da API não configurada.");
         const gemini = new GeminiService(key);
         await gemini.chat([{ role: "user", content: "Olá" }], undefined, new AbortController().signal);
@@ -95,7 +95,7 @@ export default function SettingsPreferences() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="gemini">Gemini (Google)</SelectItem>
-                <SelectItem value="nvidia">NVIDIA NIM</SelectItem>
+                <SelectItem value="nvidia" disabled={!NVIDIA_PROXY_AVAILABLE}>NVIDIA NIM{!NVIDIA_PROXY_AVAILABLE ? t(" (backend não configurado)", " (backend not configured)") : ""}</SelectItem>
               </SelectContent>
             </Select>
           </Row>
@@ -153,51 +153,71 @@ export default function SettingsPreferences() {
           )}
           {s.aiProvider === "nvidia" && (
             <>
-              <Row label={t("Chave da API NVIDIA", "NVIDIA API Key")} description={t("Chave da API NVIDIA NIM. A chave nunca sai do seu navegador.", "NVIDIA NIM API key. The key never leaves your browser.")} icon={Key}>
-                <Input
-                  type="password"
-                  value={s.nvidiaApiKey}
-                  onChange={e => save({ nvidiaApiKey: e.target.value })}
-                  placeholder="nvapi-..."
-                  className="w-64 max-w-full pr-8"
-                />
-              </Row>
-              <Row label={t("Modelo NVIDIA", "NVIDIA Model")} icon={Brain}>
-                <Select value={s.nvidiaModel || DEFAULT_NVIDIA_MODEL} onValueChange={v => save({ nvidiaModel: v })}>
-                  <SelectTrigger aria-label={t("Modelo NVIDIA", "NVIDIA Model")} className="w-56 max-w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {NVIDIA_KNOWN_MODELS.map((m) => (
-                      <SelectItem key={m} value={m}>
-                        {NVIDIA_MODEL_LABELS[m] || m}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </Row>
-              <Row label="" icon={Sparkles}>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => testConnection("nvidia")}
-                  disabled={!s.nvidiaApiKey || !s.nvidiaModel || testingProvider === "nvidia"}
-                  className="gap-2"
-                >
-                  {testingProvider === "nvidia" ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      {t("Testando...", "Testing...")}
-                    </>
-                  ) : (
-                    <>
-                      <Sparkles className="w-4 h-4" />
-                      {t("Testar conexão", "Test connection")}
-                    </>
-                  )}
-                </Button>
-                {testingProvider === "nvidia" && <span className="text-xs text-muted-foreground">{t("Aguarde...", "Please wait...")}</span>}
-              </Row>
+              {!NVIDIA_PROXY_AVAILABLE ? (
+                <Row label="NVIDIA NIM" icon={Brain}>
+                  <p className="max-w-sm text-xs text-muted-foreground">
+                    {t(
+                      NVIDIA_UNAVAILABLE_MESSAGE,
+                      "NVIDIA NIM is unavailable: set VITE_NVIDIA_API_URL to the HTTPS URL of the BrewCraft backend. GitHub Pages does not host this backend.",
+                    )}
+                  </p>
+                </Row>
+              ) : (
+                <>
+                  <Row
+                    label={t("Chave da API NVIDIA", "NVIDIA API Key")}
+                    description={t(
+                      "A chave é encaminhada em Authorization pelo backend configurado para a NVIDIA; o backend não a armazena.",
+                      "The key is forwarded in Authorization by the configured backend to NVIDIA; the backend does not store it.",
+                    )}
+                    icon={Key}
+                  >
+                    <Input
+                      type="password"
+                      value={s.nvidiaApiKey}
+                      onChange={e => save({ nvidiaApiKey: e.target.value })}
+                      placeholder="nvapi-..."
+                      className="w-64 max-w-full pr-8"
+                    />
+                  </Row>
+                  <Row label={t("Modelo NVIDIA", "NVIDIA Model")} icon={Brain}>
+                    <Select value={s.nvidiaModel || DEFAULT_NVIDIA_MODEL} onValueChange={v => save({ nvidiaModel: v })}>
+                      <SelectTrigger aria-label={t("Modelo NVIDIA", "NVIDIA Model")} className="w-56 max-w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {NVIDIA_KNOWN_MODELS.map((m) => (
+                          <SelectItem key={m} value={m}>
+                            {NVIDIA_MODEL_LABELS[m] || m}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </Row>
+                  <Row label="" icon={Sparkles}>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => testConnection("nvidia")}
+                      disabled={!s.nvidiaApiKey || !s.nvidiaModel || testingProvider === "nvidia"}
+                      className="gap-2"
+                    >
+                      {testingProvider === "nvidia" ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                          {t("Testando...", "Testing...")}
+                        </>
+                      ) : (
+                        <>
+                          <Sparkles className="w-4 h-4" />
+                          {t("Testar conexão", "Test connection")}
+                        </>
+                      )}
+                    </Button>
+                    {testingProvider === "nvidia" && <span className="text-xs text-muted-foreground">{t("Aguarde...", "Please wait...")}</span>}
+                  </Row>
+                </>
+              )}
             </>
           )}
         </Section>
