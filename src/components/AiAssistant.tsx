@@ -862,7 +862,7 @@ export default function AiAssistant() {
     setActualModelUsed(null);
 
     try {
-      let streamResult: { stream: AsyncGenerator<{ text: string }, { modelUsed: string; isFallback: boolean }>; modelUsed: string; isFallback: boolean } | { text: string; modelUsed: string; isFallback: boolean };
+      let streamResult: { stream: AsyncGenerator<{ text: string }, { modelUsed: string; isFallback: boolean }>; modelUsed: string; isFallback: boolean };
       let streamedText = "";
 
       if (aiProvider === "gemini") {
@@ -888,6 +888,10 @@ export default function AiAssistant() {
 
         setActualModelUsed(streamResult.modelUsed);
         setFallbackOccurred(streamResult.isFallback);
+
+        if (!streamResult || !streamResult.stream) {
+          throw new Error("Resposta de streaming indisponível.");
+        }
 
         for await (const chunk of streamResult.stream) {
           const chunkText = chunk.text;
@@ -931,6 +935,10 @@ export default function AiAssistant() {
 
         setActualModelUsed(streamResult.modelUsed);
         setFallbackOccurred(streamResult.isFallback);
+
+        if (!streamResult || !streamResult.stream) {
+          throw new Error("Resposta de streaming indisponível.");
+        }
 
         for await (const chunk of streamResult.stream) {
           const chunkText = chunk.text;

@@ -182,7 +182,7 @@ const Sidebar = React.forwardRef<
       {/* Hover edge detector - thin bar on the left edge */}
       <div
         className={cn(
-          "absolute inset-y-0 left-0 z-20 w-[8px] bg-transparent transition-all ease-linear sm:block",
+          "absolute inset-y-0 left-0 z-20 w-4 bg-transparent transition-all ease-linear sm:block",
           "group-data-[collapsible=offcanvas]:translate-x-0",
           "group-data-[side=right]:left-auto group-data-[side=right]:right-0",
         )}
@@ -349,11 +349,11 @@ const SidebarHeader = React.forwardRef<HTMLDivElement, React.ComponentProps<"div
               size="icon"
               className="h-7 w-7 justify-self-end"
               onClick={togglePin}
-              aria-label={isPinned ? "Desafixar menu lateral" : "Fixar menu lateral"}
+              aria-label={isPinned ? "Desafixar menu" : "Fixar menu aberto"}
             >
-              {isPinned ? <PinOff className="h-4 w-4" /> : <Pin className="h-4 w-4" />}
+              {isPinned ? <Pin className="h-4 w-4" /> : <PinOff className="h-4 w-4" />}
               <TooltipContent side="bottom" align="center">
-                {isPinned ? "Desafixar menu" : "Fixar menu"}
+                {isPinned ? "Desafixar menu" : "Fixar menu aberto"}
               </TooltipContent>
             </Button>
           </TooltipTrigger>
