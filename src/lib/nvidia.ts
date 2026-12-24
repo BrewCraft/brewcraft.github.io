@@ -152,6 +152,10 @@ export class NvidiaService {
       }
     }
 
+    if (this.apiKey && message.includes(this.apiKey)) {
+      message = "Falha ao comunicar com NVIDIA NIM.";
+    }
+
     const error: NvidiaError = new Error(message);
     error.status = status;
     error.statusCode = status;

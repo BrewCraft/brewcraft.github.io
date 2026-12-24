@@ -1,5 +1,19 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 
+function redactWebSocketUrl(text: string): string {
+  return text.replace(/\?key=[^&\s"']+/g, "?key=[REDACTED]");
+}
+
+function redactWebSocketErrorForLog(err: unknown): string {
+  if (err instanceof Error) return redactWebSocketUrl(err.message);
+  if (typeof err === "string") return redactWebSocketUrl(err);
+  try {
+    return redactWebSocketUrl(JSON.stringify(err));
+  } catch {
+    return "[erro não serializável]";
+  }
+}
+
 export interface UseGeminiLiveOptions {
   apiKey: string;
   model: string;
@@ -160,7 +174,7 @@ export function useGeminiLive({
       };
 
       ws.onerror = (ev) => {
-        console.error("WebSocket Error:", ev);
+        console.error("WebSocket Error:", redactWebSocketErrorForLog(ev));
         onError?.(new Error("WebSocket connection error"));
         disconnect();
       };
@@ -199,7 +213,7 @@ export function useGeminiLive({
       processorRef.current.connect(audioContextRef.current.destination);
 
     } catch (err) {
-      console.error("Failed to connect to Gemini Live:", err);
+      console.error("Failed to connect to Gemini Live:", redactWebSocketErrorForLog(err));
       setIsConnecting(false);
       onError?.(err instanceof Error ? err : new Error("Failed to initialize audio or websocket"));
     }

@@ -72,6 +72,11 @@ export const filterGemini3TextModels = (modelCatalog: Array<Record<string, unkno
   return [...new Set(normalized)].sort((a, b) => a.localeCompare(b));
 };
 
+function redactApiKey(text: string, apiKey?: string): string {
+  if (!apiKey || !text.includes(apiKey)) return text;
+  return text.split(apiKey).join("[REDACTED]");
+}
+
 // Types
 export interface Message {
   role: "user" | "model" | "system";
@@ -368,7 +373,7 @@ export class GeminiService {
         console.error(`Gemini API Error (${modelName}):`, {
           classification,
           status: lastError.status ?? lastError.statusCode,
-          message: typeof lastError.message === "string" ? lastError.message.slice(0, 200) : "Erro desconhecido",
+          message: redactApiKey(typeof lastError.message === "string" ? lastError.message.slice(0, 200) : "Erro desconhecido", this.apiKey),
         });
         throw lastError;
       }

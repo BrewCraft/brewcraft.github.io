@@ -50,7 +50,7 @@ export function auditLog(action: AuditLogEntry["action"], resource: string) {
         metadata: {
           method: req.method,
           path: req.path,
-          query: req.query,
+          query: sanitizeBody(req.query),
           body: sanitizeBody(req.body),
           responseStatus: res.statusCode,
         },

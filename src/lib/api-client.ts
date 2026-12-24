@@ -344,28 +344,28 @@ async function fetchWithAuth<T>(path: string, options: RequestInit = {}): Promis
 
 export const apiClient = {
   async listWebhooks(): Promise<Webhook[]> { return fetchWithAuth<Webhook[]>("/api/webhooks"); },
-  async getWebhook(id: string): Promise<Webhook> { return fetchWithAuth<Webhook>(`/api/webhooks/${id}`); },
+  async getWebhook(id: string): Promise<Webhook> { return fetchWithAuth<Webhook>(`/api/webhooks/${encodeURIComponent(id)}`); },
   async createWebhook(data: Omit<Webhook, "id" | "createdAt" | "updatedAt" | "consecutiveFailures" | "lastDeliveryAt" | "lastDeliveryStatus">): Promise<Webhook> {
     return fetchWithAuth<Webhook>("/api/webhooks", { method: "POST", body: JSON.stringify(data) });
   },
   async updateWebhook(id: string, data: Partial<Webhook>): Promise<Webhook> {
-    return fetchWithAuth<Webhook>(`/api/webhooks/${id}`, { method: "PATCH", body: JSON.stringify(data) });
+    return fetchWithAuth<Webhook>(`/api/webhooks/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(data) });
   },
-  async deleteWebhook(id: string): Promise<void> { await fetchWithAuth<void>(`/api/webhooks/${id}`, { method: "DELETE" }); },
+  async deleteWebhook(id: string): Promise<void> { await fetchWithAuth<void>(`/api/webhooks/${encodeURIComponent(id)}`, { method: "DELETE" }); },
   async testWebhook(id: string, request: TestWebhookRequest): Promise<TestWebhookResponse> {
-    return fetchWithAuth<TestWebhookResponse>(`/api/webhooks/${id}/test`, { method: "POST", body: JSON.stringify(request) });
+    return fetchWithAuth<TestWebhookResponse>(`/api/webhooks/${encodeURIComponent(id)}/test`, { method: "POST", body: JSON.stringify(request) });
   },
   async getDeliveries(webhookId: string, limit = 50): Promise<WebhookDelivery[]> {
-    return fetchWithAuth<WebhookDelivery[]>(`/api/webhooks/${webhookId}/deliveries?limit=${limit}`);
+    return fetchWithAuth<WebhookDelivery[]>(`/api/webhooks/${encodeURIComponent(webhookId)}/deliveries?limit=${limit}`);
   },
   async retryFailedDeliveries(webhookId: string): Promise<{ retried: number }> {
-    return fetchWithAuth<{ retried: number }>(`/api/webhooks/${webhookId}/retry`, { method: "POST" });
+    return fetchWithAuth<{ retried: number }>(`/api/webhooks/${encodeURIComponent(webhookId)}/retry`, { method: "POST" });
   },
   async clearDeliveryHistory(webhookId: string): Promise<void> {
-    await fetchWithAuth<void>(`/api/webhooks/${webhookId}/deliveries`, { method: "DELETE" });
+    await fetchWithAuth<void>(`/api/webhooks/${encodeURIComponent(webhookId)}/deliveries`, { method: "DELETE" });
   },
   async regenerateSecret(webhookId: string): Promise<{ secret: string }> {
-    return fetchWithAuth<{ secret: string }>(`/api/webhooks/${webhookId}/regenerate-secret`, { method: "POST" });
+    return fetchWithAuth<{ secret: string }>(`/api/webhooks/${encodeURIComponent(webhookId)}/regenerate-secret`, { method: "POST" });
   },
 
   async listTimers(params?: { page?: number; limit?: number; batchId?: string; recipeId?: string; deviceId?: string }): Promise<{ data: Timer[]; meta: { page: number; limit: number; total: number } }> {
@@ -377,34 +377,34 @@ export const apiClient = {
     if (params?.deviceId) search.set("deviceId", params.deviceId);
     return fetchWithAuth<{ data: Timer[]; meta: { page: number; limit: number; total: number } }>(`/api/timers?${search.toString()}`);
   },
-  async getTimer(id: string): Promise<Timer> { return fetchWithAuth<Timer>(`/api/timers/${id}`); },
+  async getTimer(id: string): Promise<Timer> { return fetchWithAuth<Timer>(`/api/timers/${encodeURIComponent(id)}`); },
   async createTimer(data: { name: string; durationMs: number; batchId?: string; recipeId?: string; deviceId?: string }): Promise<Timer> {
     return fetchWithAuth<Timer>("/api/timers", { method: "POST", body: JSON.stringify(data) });
   },
   async updateTimer(id: string, data: Partial<Timer>): Promise<Timer> {
-    return fetchWithAuth<Timer>(`/api/timers/${id}`, { method: "PATCH", body: JSON.stringify(data) });
+    return fetchWithAuth<Timer>(`/api/timers/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(data) });
   },
-  async deleteTimer(id: string): Promise<void> { await fetchWithAuth<void>(`/api/timers/${id}`, { method: "DELETE" }); },
-  async startTimer(id: string): Promise<Timer> { return fetchWithAuth<Timer>(`/api/timers/${id}/start`, { method: "POST" }); },
-  async pauseTimer(id: string): Promise<Timer> { return fetchWithAuth<Timer>(`/api/timers/${id}/pause`, { method: "POST" }); },
-  async completeTimer(id: string): Promise<Timer> { return fetchWithAuth<Timer>(`/api/timers/${id}/complete`, { method: "POST" }); },
-  async resetTimer(id: string): Promise<Timer> { return fetchWithAuth<Timer>(`/api/timers/${id}/reset`, { method: "POST" }); },
+  async deleteTimer(id: string): Promise<void> { await fetchWithAuth<void>(`/api/timers/${encodeURIComponent(id)}`, { method: "DELETE" }); },
+  async startTimer(id: string): Promise<Timer> { return fetchWithAuth<Timer>(`/api/timers/${encodeURIComponent(id)}/start`, { method: "POST" }); },
+  async pauseTimer(id: string): Promise<Timer> { return fetchWithAuth<Timer>(`/api/timers/${encodeURIComponent(id)}/pause`, { method: "POST" }); },
+  async completeTimer(id: string): Promise<Timer> { return fetchWithAuth<Timer>(`/api/timers/${encodeURIComponent(id)}/complete`, { method: "POST" }); },
+  async resetTimer(id: string): Promise<Timer> { return fetchWithAuth<Timer>(`/api/timers/${encodeURIComponent(id)}/reset`, { method: "POST" }); },
 
   async listFirmware(deviceKind?: "tilt" | "ispindel" | "rapt"): Promise<FirmwareListResponse> {
     const params = deviceKind ? `?kind=${deviceKind}` : "";
     return fetchWithAuth<FirmwareListResponse>(`/api/firmware/list${params}`);
   },
   async checkFirmwareUpdate(deviceKind: "tilt" | "ispindel" | "rapt", deviceId: string): Promise<FirmwareCheckResponse> {
-    return fetchWithAuth<FirmwareCheckResponse>(`/api/firmware/check/${deviceKind}/${deviceId}`);
+    return fetchWithAuth<FirmwareCheckResponse>(`/api/firmware/check/${deviceKind}/${encodeURIComponent(deviceId)}`);
   },
   async getFirmwareManifest(deviceKind: "tilt" | "ispindel" | "rapt", deviceId: string, version: string): Promise<FirmwareManifest> {
-    return fetchWithAuth<FirmwareManifest>(`/api/firmware/manifest/${deviceKind}/${deviceId}/${version}`);
+    return fetchWithAuth<FirmwareManifest>(`/api/firmware/manifest/${deviceKind}/${encodeURIComponent(deviceId)}/${encodeURIComponent(version)}`);
   },
   async triggerFirmwareUpdate(deviceKind: "tilt" | "ispindel" | "rapt", deviceId: string): Promise<OTAProgressResponse> {
-    return fetchWithAuth<OTAProgressResponse>(`/api/firmware/trigger/${deviceKind}/${deviceId}`, { method: "POST" });
+    return fetchWithAuth<OTAProgressResponse>(`/api/firmware/trigger/${deviceKind}/${encodeURIComponent(deviceId)}`, { method: "POST" });
   },
   async getOTAProgress(deviceKind: "tilt" | "ispindel" | "rapt", deviceId: string): Promise<OTAProgressResponse> {
-    return fetchWithAuth<OTAProgressResponse>(`/api/firmware/progress/${deviceKind}/${deviceId}`);
+    return fetchWithAuth<OTAProgressResponse>(`/api/firmware/progress/${deviceKind}/${encodeURIComponent(deviceId)}`);
   },
   async uploadFirmware(formData: FormData): Promise<{ success: boolean; version?: string; error?: string }> {
     const token = getJwtToken();
@@ -415,10 +415,10 @@ export const apiClient = {
 
   // Organization methods
   async listOrganizations(): Promise<PaginatedResponse<Organization>> { return fetchWithAuth<PaginatedResponse<Organization>>("/api/organizations"); },
-  async getOrganization(id: string): Promise<Organization & { members: OrganizationMember[] }> { return fetchWithAuth<Organization & { members: OrganizationMember[] }>(`/api/organizations/${id}`); },
-  async createOrganization(data: CreateOrganizationRequest): Promise<Organization> { return fetchWithAuth<Organization>("/api/organizations", { method: "POST", body: JSON.stringify(data) }); },
-  async updateOrganization(id: string, data: UpdateOrganizationRequest): Promise<Organization> { return fetchWithAuth<Organization>(`/api/organizations/${id}`, { method: "PATCH", body: JSON.stringify(data) }); },
-  async deleteOrganization(id: string): Promise<void> { await fetchWithAuth<void>(`/api/organizations/${id}`, { method: "DELETE" }); },
+  async getOrganization(id: string): Promise<Organization & { members: OrganizationMember[] }> { return fetchWithAuth<Organization & { members: OrganizationMember[] }>(`/api/organizations/${encodeURIComponent(id)}`); },
+  async createOrganization(data: CreateOrganizationRequest): Promise<PaginatedResponse<Organization>> { return fetchWithAuth<PaginatedResponse<Organization>>("/api/organizations", { method: "POST", body: JSON.stringify(data) }); },
+  async updateOrganization(id: string, data: UpdateOrganizationRequest): Promise<Organization> { return fetchWithAuth<Organization>(`/api/organizations/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(data) }); },
+  async deleteOrganization(id: string): Promise<void> { await fetchWithAuth<void>(`/api/organizations/${encodeURIComponent(id)}`, { method: "DELETE" }); },
   async listOrganizationMembers(organizationId: string): Promise<OrganizationMember[]> { return fetchWithAuth<OrganizationMember[]>(`/api/organizations/${organizationId}/members`); },
   async inviteMember(organizationId: string, data: InviteMemberRequest): Promise<OrganizationMember> { return fetchWithAuth<OrganizationMember>(`/api/organizations/${organizationId}/members`, { method: "POST", body: JSON.stringify(data) }); },
   async updateMemberRole(organizationId: string, userId: string, data: UpdateMemberRoleRequest): Promise<OrganizationMember> { return fetchWithAuth<OrganizationMember>(`/api/organizations/${organizationId}/members/${userId}`, { method: "PATCH", body: JSON.stringify(data) }); },
@@ -440,17 +440,17 @@ export const apiClient = {
     return fetchWithAuth<{ data: ShareLink[]; meta: { page: number; limit: number; total: number } }>(`/api/shares?${search.toString()}`);
   },
 
-  async getShareLink(id: string): Promise<ShareLink> { return fetchWithAuth<ShareLink>(`/api/shares/${id}`); },
+  async getShareLink(id: string): Promise<ShareLink> { return fetchWithAuth<ShareLink>(`/api/shares/${encodeURIComponent(id)}`); },
 
   async createShareLink(data: CreateShareLinkRequest): Promise<ShareLink> {
     return fetchWithAuth<ShareLink>("/api/shares", { method: "POST", body: JSON.stringify(data) });
   },
 
   async updateShareLink(id: string, data: UpdateShareLinkRequest): Promise<ShareLink> {
-    return fetchWithAuth<ShareLink>(`/api/shares/${id}`, { method: "PATCH", body: JSON.stringify(data) });
+    return fetchWithAuth<ShareLink>(`/api/shares/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(data) });
   },
 
-  async deleteShareLink(id: string): Promise<void> { await fetchWithAuth<void>(`/api/shares/${id}`, { method: "DELETE" }); },
+  async deleteShareLink(id: string): Promise<void> { await fetchWithAuth<void>(`/api/shares/${encodeURIComponent(id)}`, { method: "DELETE" }); },
 
   async revokeShareLink(id: string): Promise<ShareLink> { return fetchWithAuth<ShareLink>(`/api/shares/${id}/revoke`, { method: "POST" }); },
 
@@ -462,19 +462,19 @@ export const apiClient = {
   },
 
   async addShareComment(shareId: string, text: string): Promise<ShareComment> {
-    return fetchWithAuth<ShareComment>(`/api/shares/${shareId}/comments`, { method: "POST", body: JSON.stringify({ text }) });
+    return fetchWithAuth<ShareComment>(`/api/shares/${encodeURIComponent(shareId)}/comments`, { method: "POST", body: JSON.stringify({ text }) });
   },
 
   async listShareComments(shareId: string): Promise<ShareComment[]> {
-    return fetchWithAuth<ShareComment[]>(`/api/shares/${shareId}/comments`);
+    return fetchWithAuth<ShareComment[]>(`/api/shares/${encodeURIComponent(shareId)}/comments`);
   },
 
   async copySharedRecipe(token: string): Promise<Recipe> {
-    return fetchWithAuth<Recipe>(`/api/shares/access/${token}/copy`, { method: "POST" });
+    return fetchWithAuth<Recipe>(`/api/shares/access/${encodeURIComponent(token)}/copy`, { method: "POST" });
   },
 
   async copySharedBatch(token: string): Promise<Batch> {
-    return fetchWithAuth<Batch>(`/api/shares/access/${token}/copy`, { method: "POST" });
+    return fetchWithAuth<Batch>(`/api/shares/access/${encodeURIComponent(token)}/copy`, { method: "POST" });
   },
 };
 
@@ -482,7 +482,17 @@ export function getEventCategories() { return EVENT_CATEGORIES; }
 export function getEventLabel(event: WebhookEvent): string { return EVENT_LABELS[event] || event; }
 export function getAllEvents(): WebhookEvent[] { return Object.values(EVENT_CATEGORIES).flatMap((cat) => cat.events); }
 export function validateUrl(url: string): { valid: boolean; error?: string } {
-  try { const parsed = new URL(url); if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return { valid: false, error: "URL deve usar HTTP ou HTTPS" }; if (parsed.protocol === "http:" && !parsed.hostname.includes("localhost") && !parsed.hostname.includes("127.0.0.1")) return { valid: false, error: "Prefira HTTPS para URLs não locais" }; return { valid: true }; } catch { return { valid: false, error: "URL inválida" }; }
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return { valid: false, error: "URL deve usar HTTP ou HTTPS" };
+    if (parsed.username || parsed.password) return { valid: false, error: "URL não deve conter credenciais" };
+    if (parsed.protocol === "http:") {
+      const host = parsed.hostname;
+      const isLocal = host === "localhost" || host === "127.0.0.1" || host === "::1";
+      if (!isLocal) return { valid: false, error: "Prefira HTTPS para URLs não locais" };
+    }
+    return { valid: true };
+  } catch { return { valid: false, error: "URL inválida" }; }
 }
 export function generateSecret(): string { const array = new Uint8Array(32); crypto.getRandomValues(array); return Array.from(array, (byte) => byte.toString(16).padStart(2, "0")).join(""); }
 export function generateId(): string { return crypto.randomUUID?.() ?? Math.random().toString(36).slice(2, 10); }

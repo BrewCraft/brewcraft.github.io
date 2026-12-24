@@ -505,7 +505,7 @@ export function makeCloudPayload() {
   };
 
   // Settings seguras (sem chaves de API em texto puro)
-  const { geminiApiKey: _omitGemini, nvidiaApiKey: _omitNvidia, ...safeSettings } = settings;
+  const { geminiApiKey: _omitGemini, nvidiaApiKey: _omitNvidia, apiJwtToken: _omitJwt, syncSalt: _omitSyncSalt, syncPasswordHash: _omitSyncPasswordHash, ...safeSettings } = settings;
 
   let calculatorFavorites: string[] = [];
   try {
@@ -716,20 +716,31 @@ export async function openCloudAuth(provider: CloudProvider) {
   return Boolean(popup);
 }
 
-export function captureCloudTokenFromUrl(provider: CloudProvider) {
-  const raw = (window.location.hash || window.location.search || "").replace(/^#?/, "");
-  if (!raw) return null;
-  const params = new URLSearchParams(raw.includes("=") ? raw : `?${raw}`);
+export function captureCloudTokenFromUrl(provider: CloudProvider, raw?: string) {
+  let rawQuery = raw ?? ((window.location.hash || window.location.search || "").replace(/^#?/, ""));
+  if (!rawQuery) return null;
+  if (rawQuery.startsWith("#")) rawQuery = rawQuery.slice(1);
+  const params = new URLSearchParams(rawQuery.includes("=") ? rawQuery : `?${rawQuery}`);
   const accessToken = params.get("access_token") || params.get("token");
   if (!accessToken) return null;
   const config = readCloudSyncConfig(provider);
-  return saveCloudSyncConfig({
+  const saved = saveCloudSyncConfig({
     ...config,
     provider,
     enabled: true,
     token: accessToken,
     lastSyncStatus: `Conectado ao ${cloudProviderLabels[provider]}`,
   });
+  clearUrlAfterTokenCapture();
+  return saved;
+}
+
+function clearUrlAfterTokenCapture() {
+  try {
+    window.history.replaceState(null, "", window.location.pathname);
+  } catch {
+    // history.replaceState pode falhar em contextos restritos; a captura já foi salva.
+  }
 }
 
 function stableStringify(value: unknown): string {
@@ -1198,6 +1209,17 @@ async function startProviderAuth(provider: CloudProvider) {
             return;
           }
 
+          const popupTokenParam = targetUrl.searchParams.get("access_token") || targetUrl.searchParams.get("token");
+          if (popupTokenParam) {
+            captureCloudTokenFromUrl(provider, targetUrl.search + targetUrl.hash);
+            try {
+              popup.location.href = "about:blank";
+            } catch {
+              // Ignora falha ao limpar a URL do popup.
+            }
+            return;
+          }
+
           const code = targetUrl.searchParams.get("code");
           const returnedState = targetUrl.searchParams.get("state");
           const error = targetUrl.searchParams.get("error");
@@ -1333,6 +1355,17 @@ async function startProviderAuth(provider: CloudProvider) {
 
         const targetUrl = new URL(popupUrl);
         if (targetUrl.origin !== window.location.origin) {
+          return;
+        }
+
+        const popupTokenParam = targetUrl.searchParams.get("access_token") || targetUrl.searchParams.get("token");
+        if (popupTokenParam) {
+          captureCloudTokenFromUrl(provider, targetUrl.search + targetUrl.hash);
+          try {
+            popup.location.href = "about:blank";
+          } catch {
+            // Ignora falha ao limpar a URL do popup.
+          }
           return;
         }
 

@@ -25,6 +25,10 @@ const SENSITIVE_BACKUP_FIELDS = new Set([
   "jwtToken",
   "clientSecret",
   "webhookSecret",
+  "syncSalt",
+  "syncPasswordHash",
+  "passwordHash",
+  "sessionId",
 ]);
 
 type BackupStorage = Pick<Storage, "getItem" | "setItem">;
@@ -172,11 +176,15 @@ export function restoreBackup(value: unknown, adapter: BackupAdapter = liveBacku
     const localGeminiKey = localSettings.geminiApiKey || "";
     const localNvidiaKey = localSettings.nvidiaApiKey || "";
     const localApiJwtToken = localSettings.apiJwtToken;
+    const localSyncSalt = localSettings.syncSalt;
+    const localSyncPasswordHash = localSettings.syncPasswordHash;
     const normalized = normalizeSettings(input.settings);
     // Preserva as chaves locais contra sobrescrita por chaves de terceiros ou remoção acidental
     normalized.geminiApiKey = localGeminiKey;
     normalized.nvidiaApiKey = localNvidiaKey;
     normalized.apiJwtToken = localApiJwtToken;
+    normalized.syncSalt = localSyncSalt;
+    normalized.syncPasswordHash = localSyncPasswordHash;
     adapter.saveSettings(normalized);
   }
 

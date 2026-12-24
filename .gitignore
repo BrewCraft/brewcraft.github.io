@@ -27,7 +27,11 @@ dist-ssr
 .env
 **/.env
 *.env.local
+.env.*
+.env.*.local
 !**/.env.example
+!api/.env.example
+!bridges/.env.example
 api/.env
 *.env
 !.env.example
