@@ -55,7 +55,7 @@ export const defaultSettings: AppSettings = {
   geminiApiKey: "",
   geminiModel: "gemini-3.6-flash",
   nvidiaApiKey: "",
-  nvidiaModel: "nvidia/nemotron-3-ultra-550b-a55b",
+  nvidiaModel: "nvidia/nemotron-3.5-lightning-30b-a3b",
   aiProvider: "gemini",
 };
 export const measurementOptions = [

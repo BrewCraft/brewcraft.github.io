@@ -34,12 +34,11 @@ export function getNvidiaBaseUrl(): string {
   return NVIDIA_BASE_URL;
 }
 
-export const DEFAULT_NVIDIA_MODEL = "nvidia/nemotron-3-ultra-550b-a55b";
+export const DEFAULT_NVIDIA_MODEL = "nvidia/nemotron-3.5-lightning-30b-a3b";
 
 export const NVIDIA_MODEL_LABELS: Record<string, string> = {
-  "nvidia/nemotron-3-ultra-550b-a55b": "Nemotron 3 Ultra",
-  "nvidia/nemotron-3.5-super-vl-120b-a12b": "Nemotron 3.5 Super VL 120B",
   "nvidia/nemotron-3.5-lightning-30b-a3b": "Nemotron 3.5 Lightning 30B",
+  "nvidia/nemotron-3.5-super-vl-120b-a12b": "Nemotron 3.5 Super VL 120B",
   "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning": "Nemotron 3 Nano Omni 30B Reasoning",
 };
 

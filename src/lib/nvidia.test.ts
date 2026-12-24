@@ -74,7 +74,7 @@ function resetMockSettings() {
   Object.keys(mockSettings).forEach(k => delete mockSettings[k]);
 }
 
-const DEFAULT_TEST_MODEL = "nvidia/nemotron-3-ultra-550b-a55b";
+const DEFAULT_TEST_MODEL = "nvidia/nemotron-3.5-lightning-30b-a3b";
 const TEST_API_KEY = "nvapi-test-key-12345";
 
 // ============================================
@@ -780,9 +780,8 @@ describe("NvidiaService - Integração com AiAssistant interface", () => {
 describe("NvidiaService - Modelos conhecidos", () => {
   test("NVIDIA_KNOWN_MODELS contém modelos esperados", () => {
     const expectedModels = [
-      "nvidia/nemotron-3-ultra-550b-a55b",
-      "nvidia/nemotron-3.5-super-vl-120b-a12b",
       "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "nvidia/nemotron-3.5-super-vl-120b-a12b",
       "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
     ];
 
