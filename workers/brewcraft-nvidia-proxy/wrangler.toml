@@ -1,0 +1,6 @@
+name = "brewcraft-nvidia-proxy"
+main = "src/index.ts"
+compatibility_date = "2025-01-01"
+
+[vars]
+ALLOWED_ORIGINS = "https://brewcraft.github.io,http://localhost:5173,http://127.0.0.1:5173"

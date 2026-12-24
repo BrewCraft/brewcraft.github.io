@@ -12,11 +12,18 @@ describe("URL do proxy NVIDIA", () => {
   test("usa backend HTTPS configurado em produção", () => {
     assert.equal(
       resolveNvidiaBaseUrl(true, "https://api.example.test/"),
-      "https://api.example.test/api/nvidia/v1",
+      "https://api.example.test/v1",
     );
     assert.equal(
       resolveNvidiaBaseUrl(true, "https://api.example.test/brewcraft"),
-      "https://api.example.test/brewcraft/api/nvidia/v1",
+      "https://api.example.test/brewcraft/v1",
+    );
+  });
+
+  test("aceita backend já com sufixo /v1", () => {
+    assert.equal(
+      resolveNvidiaBaseUrl(true, "https://api.example.test/v1"),
+      "https://api.example.test/v1",
     );
   });
 

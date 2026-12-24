@@ -10,7 +10,11 @@ export function resolveNvidiaBaseUrl(isProduction: boolean, backendUrl?: string)
   try {
     const url = new URL(backendUrl.trim());
     if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) return null;
-    return `${url.origin}${url.pathname.replace(/\/+$/, "")}${NVIDIA_DEV_BASE_URL}`;
+    const basePath = url.pathname.replace(/\/+$/, "");
+    if (basePath.endsWith("/v1")) {
+      return `${url.origin}${basePath}`;
+    }
+    return `${url.origin}${basePath}/v1`;
   } catch {
     return null;
   }
