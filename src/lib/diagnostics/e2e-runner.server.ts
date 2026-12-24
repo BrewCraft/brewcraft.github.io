@@ -5,6 +5,7 @@ import type {
   TestDefinition,
   TestResult,
   TestCategory,
+  LogEntry,
 } from "./types";
 
 interface PlaywrightModule {
@@ -14,11 +15,16 @@ interface PlaywrightModule {
 }
 
 interface Browser {
+  version: () => Promise<string>;
   newContext: (options?: unknown) => Promise<BrowserContext>;
   close: () => Promise<void>;
 }
 
 interface BrowserContext {
+  on: {
+    (event: "console", listener: (msg: ConsoleMessage) => void): void;
+    (event: "pageerror", listener: (error: Error) => void): void;
+  };
   newPage: () => Promise<Page>;
   close: () => Promise<void>;
   tracing: {
@@ -36,8 +42,10 @@ interface Page {
   selectOption: (selector: string, value: string) => Promise<void>;
   screenshot: (options?: { path: string; fullPage: boolean }) => Promise<Buffer>;
   evaluate: <T>(fn: () => T) => Promise<T>;
-  on: (event: "console", listener: (msg: ConsoleMessage) => void) => void;
-  on: (event: "pageerror", listener: (error: Error) => void) => void;
+  on: {
+    (event: "console", listener: (msg: ConsoleMessage) => void): void;
+    (event: "pageerror", listener: (error: Error) => void): void;
+  };
   url: () => string;
   close: () => Promise<void>;
 }

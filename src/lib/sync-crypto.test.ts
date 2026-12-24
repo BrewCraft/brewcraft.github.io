@@ -97,8 +97,8 @@ const mockWindow = {
 (globalThis as unknown as { window: unknown }).window = mockWindow;
 
 // Mock fetch
-let mockFetchResponse: Response | null = null;
-let mockFetchError: Error | null = null;
+const mockFetchResponse: Response | null = null;
+const mockFetchError: Error | null = null;
 (globalThis as unknown as { fetch: unknown }).fetch = async (url: string | URL, init?: RequestInit) => {
   if (mockFetchError) throw mockFetchError;
   if (mockFetchResponse) return mockFetchResponse.clone();
@@ -477,12 +477,14 @@ describe("sync-crypto unit tests", () => {
     const password = "senha-expiracao";
     const salt = new Uint8Array(16);
     crypto.getRandomValues(salt);
-    const expiresAt = Date.now() + 500;
+    // Use longer TTL to avoid flakiness in busy test environments
+    const expiresAt = Date.now() + 5000;
 
     await deriveAndCacheKey(password, salt, expiresAt);
     assert.equal(hasSyncKeyCache(), true);
 
-    await new Promise(resolve => setTimeout(resolve, 1000));
+    // Wait longer than TTL with buffer
+    await new Promise(resolve => setTimeout(resolve, 6000));
     assert.equal(hasSyncKeyCache(), false);
   });
 
@@ -560,10 +562,11 @@ describe("sync-crypto unit tests", () => {
     clearSyncKeyCache();
     assert.equal(hasSyncKeyCache(), false);
 
-    await deriveAndCacheKey(password, salt, Date.now() + 100);
+    // Use longer TTL to avoid flakiness
+    await deriveAndCacheKey(password, salt, Date.now() + 5000);
     assert.equal(hasSyncKeyCache(), true);
 
-    await new Promise(resolve => setTimeout(resolve, 1000));
+    await new Promise(resolve => setTimeout(resolve, 6000));
     assert.equal(hasSyncKeyCache(), false);
   });
 });

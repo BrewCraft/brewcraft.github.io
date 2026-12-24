@@ -29,6 +29,7 @@ import { organizationsRouter } from "./routes/organizations.js";
 import { sharingRouter } from "./routes/sharing.js";
 import { webhooksRouter } from "./webhooks/routes.js";
 import { webhookQueue } from "./webhooks/queue.js";
+import { createNvidiaRouter } from "./routes/nvidia.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -43,6 +44,7 @@ const allowedOrigins = [
   "http://localhost:5173",
   "http://127.0.0.1:8080",
   "http://127.0.0.1:5173",
+  "https://brewcraft.github.io",
 ];
 app.use(
   cors({
@@ -81,6 +83,7 @@ app.use("/api/styles", stylesRouter);
 app.use("/api/organizations", organizationsRouter);
 app.use("/api", sharingRouter);
 app.use("/api/webhooks", webhooksRouter);
+app.use("/api/nvidia", createNvidiaRouter());
 
 const paginationSchema = z.object({
   page: z.coerce.number().min(1).default(1),

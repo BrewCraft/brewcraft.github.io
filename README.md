@@ -47,6 +47,7 @@ npm run build
 ```
 
 O conteúdo gerado em `dist/` pode ser publicado diretamente como site estático.
+Para habilitar NVIDIA NIM em produção, hospede o servidor Node da pasta `api` em uma origem HTTPS e configure `VITE_NVIDIA_API_URL` como variável pública do GitHub Actions com a URL base dessa API (sem `/api/nvidia/v1`). O GitHub Pages não hospeda o backend; sem essa configuração, o assistente informa que NVIDIA está indisponível. O servidor aceita somente as rotas NVIDIA previstas e encaminha a chave fornecida pelo usuário sem armazená-la.
 
 ## Desenvolvimento local
 

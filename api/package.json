@@ -3,6 +3,7 @@
   "type": "module",
   "scripts": {
     "build": "tsc",
+    "test": "node --import tsx --test src/routes/nvidia.test.ts",
     "start": "node dist/index.js",
     "dev": "tsx watch src/index.ts"
   },

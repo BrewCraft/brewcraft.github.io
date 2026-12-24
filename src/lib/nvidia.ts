@@ -1,14 +1,42 @@
 import { type Message } from "./gemini";
 
-export const NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1";
+export const NVIDIA_DEV_BASE_URL = "/api/nvidia/v1";
+const isProductionBuild = import.meta.env?.PROD === true;
 
-export const DEFAULT_NVIDIA_MODEL = "";
+export function resolveNvidiaBaseUrl(isProduction: boolean, backendUrl?: string): string | null {
+  if (!isProduction) return NVIDIA_DEV_BASE_URL;
+  if (!backendUrl?.trim()) return null;
+
+  try {
+    const url = new URL(backendUrl.trim());
+    if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) return null;
+    return `${url.origin}${url.pathname.replace(/\/+$/, "")}${NVIDIA_DEV_BASE_URL}`;
+  } catch {
+    return null;
+  }
+}
+
+export const NVIDIA_BASE_URL = resolveNvidiaBaseUrl(
+  isProductionBuild,
+  import.meta.env?.VITE_NVIDIA_API_URL,
+);
+export const NVIDIA_PROXY_AVAILABLE = NVIDIA_BASE_URL !== null;
+export const NVIDIA_UNAVAILABLE_MESSAGE = isProductionBuild
+  ? "NVIDIA NIM indisponível: configure VITE_NVIDIA_API_URL com a URL HTTPS do backend do BrewCraft. O GitHub Pages não hospeda esse backend."
+  : "NVIDIA NIM indisponível: o proxy local não está configurado.";
+
+export function getNvidiaBaseUrl(): string {
+  if (!NVIDIA_BASE_URL) throw new Error(NVIDIA_UNAVAILABLE_MESSAGE);
+  return NVIDIA_BASE_URL;
+}
+
+export const DEFAULT_NVIDIA_MODEL = "nvidia/nemotron-3-ultra-550b-a55b";
 
 export const NVIDIA_MODEL_LABELS: Record<string, string> = {
   "meta/llama-3.1-70b-instruct": "Llama 3.1 70B Instruct",
   "meta/llama-3.1-8b-instruct": "Llama 3.1 8B Instruct",
   "meta/llama-3.3-70b-instruct": "Llama 3.3 70B Instruct",
-  "nvidia/nemotron-3-ultra": "Nemotron 3 Ultra",
+  "nvidia/nemotron-3-ultra-550b-a55b": "Nemotron 3 Ultra",
   "nvidia/nemotron-3-8b": "Nemotron 3 8B",
   "mistralai/mistral-large": "Mistral Large",
   "mistralai/mixtral-8x22b-instruct": "Mixtral 8x22B Instruct",
@@ -17,8 +45,6 @@ export const NVIDIA_MODEL_LABELS: Record<string, string> = {
 };
 
 export const NVIDIA_KNOWN_MODELS = Object.keys(NVIDIA_MODEL_LABELS) as (keyof typeof NVIDIA_MODEL_LABELS)[];
-
-export type NvidiaModelType = typeof NVIDIA_KNOWN_MODELS[number];
 
 export type NvidiaModelType = typeof NVIDIA_KNOWN_MODELS[number];
 
@@ -103,7 +129,66 @@ export class NvidiaService {
     return "OTHER";
   }
 
+  private createHttpError(status: number, responseBody?: string): NvidiaError {
+    let message: string;
+    if (responseBody && responseBody.trim()) {
+      message = responseBody;
+    } else {
+      switch (status) {
+        case 401:
+        case 403:
+          message = `Erro HTTP ${status}: chave da API NVIDIA inválida ou sem autorização.`;
+          break;
+        case 404:
+          message = "Modelo NVIDIA não encontrado ou não disponível.";
+          break;
+        case 429:
+          message = "Limite de requisições NVIDIA excedido. Aguarde e tente novamente.";
+          break;
+        default:
+          message = status >= 500
+            ? "Serviço NVIDIA temporariamente indisponível."
+            : `Erro HTTP ${status} ao solicitar NVIDIA NIM.`;
+      }
+    }
+
+    const error: NvidiaError = new Error(message);
+    error.status = status;
+    error.statusCode = status;
+    error.classification = this.classifyError(error);
+    return error;
+  }
+
+  private sanitizeError(error: unknown): Error {
+    const err = error instanceof Error ? error : new Error("Falha ao comunicar com NVIDIA NIM.");
+    const details = `${err.message}\n${err.stack ?? ""}`;
+
+    if (this.apiKey && details.includes(this.apiKey)) {
+      return new Error("Falha ao comunicar com NVIDIA NIM.");
+    }
+
+    return err;
+  }
+
+  private async extractErrorMessage(response: Response): Promise<string | null> {
+    try {
+      const contentType = response.headers.get("content-type");
+      if (contentType?.includes("application/json")) {
+        const data = await response.clone().json();
+        const msg = data?.error?.message || data?.message;
+        if (typeof msg === "string" && msg.trim()) return msg;
+      }
+      const text = await response.clone().text();
+      if (text.trim()) return text.slice(0, 500);
+    } catch {
+      // Ignore parsing errors
+    }
+    return null;
+  }
+
   async chat(messages: Message[], context?: unknown, signal?: AbortSignal): Promise<ChatResponse> {
+    const baseUrl = getNvidiaBaseUrl();
+
     if (!this.modelName) {
       throw new Error("Nenhum modelo NVIDIA selecionado. Configure um modelo nas configurações.");
     }
@@ -121,7 +206,7 @@ export class NvidiaService {
     };
 
     try {
-      const response = await fetch(`${NVIDIA_BASE_URL}/chat/completions`, {
+      const response = await fetch(`${baseUrl}/chat/completions`, {
         method: "POST",
         headers: this.getHeaders(),
         body: JSON.stringify(payload),
@@ -129,14 +214,8 @@ export class NvidiaService {
       });
 
       if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        const error: NvidiaError = new Error(
-          errorData.error?.message || `Erro HTTP ${response.status}: ${response.statusText}`
-        );
-        error.status = response.status;
-        error.statusCode = response.status;
-        error.classification = this.classifyError(error);
-        throw error;
+        const errorMessage = await this.extractErrorMessage(response);
+        throw this.createHttpError(response.status, errorMessage ?? undefined);
       }
 
       const data = await response.json();
@@ -148,15 +227,25 @@ export class NvidiaService {
         isFallback: false,
       };
     } catch (error) {
-      const err = error as Error;
+      const err = this.sanitizeError(error);
       if (err.name === "AbortError" || err.message.includes("aborted")) {
         return { text: "", modelUsed: this.modelName, isFallback: false };
       }
-      throw error;
+      throw err;
     }
   }
 
-  async *chatStream(messages: Message[], context?: unknown, signal?: AbortSignal): AsyncGenerator<{ text: string }, { modelUsed: string; isFallback: boolean }> {
+  async chatStream(
+    messages: Message[],
+    context?: unknown,
+    signal?: AbortSignal
+  ): Promise<{
+    stream: AsyncGenerator<{ text: string }, { modelUsed: string; isFallback: boolean }>;
+    modelUsed: string;
+    isFallback: boolean;
+  }> {
+    const baseUrl = getNvidiaBaseUrl();
+
     if (!this.modelName) {
       throw new Error("Nenhum modelo NVIDIA selecionado. Configure um modelo nas configurações.");
     }
@@ -173,71 +262,75 @@ export class NvidiaService {
       stream: true,
     };
 
-    try {
-      const response = await fetch(`${NVIDIA_BASE_URL}/chat/completions`, {
-        method: "POST",
-        headers: this.getHeaders(),
-        body: JSON.stringify(payload),
-        signal: signal ?? this.abortController?.signal,
-      });
+    const streamGenerator = async function* (
+      this: NvidiaService
+    ): AsyncGenerator<{ text: string }, { modelUsed: string; isFallback: boolean }> {
+      try {
+        const response = await fetch(`${baseUrl}/chat/completions`, {
+          method: "POST",
+          headers: this.getHeaders(),
+          body: JSON.stringify(payload),
+          signal: signal ?? this.abortController?.signal,
+        });
 
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        const error: NvidiaError = new Error(
-          errorData.error?.message || `Erro HTTP ${response.status}: ${response.statusText}`
-        );
-        error.status = response.status;
-        error.statusCode = response.status;
-        error.classification = this.classifyError(error);
-        throw error;
-      }
+        if (!response.ok) {
+          const errorMessage = await this.extractErrorMessage(response);
+          throw this.createHttpError(response.status, errorMessage ?? undefined);
+        }
 
-      const reader = response.body?.getReader();
-      if (!reader) {
-        throw new Error("Não foi possível ler o stream de resposta.");
-      }
+        const reader = response.body?.getReader();
+        if (!reader) {
+          throw new Error("Não foi possível ler o stream de resposta.");
+        }
 
-      const decoder = new TextDecoder();
-      let buffer = "";
+        const decoder = new TextDecoder();
+        let buffer = "";
 
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
 
-        buffer += decoder.decode(value, { stream: true });
-        
-        const lines = buffer.split("\n");
-        buffer = lines.pop() || "";
+          buffer += decoder.decode(value, { stream: true });
 
-        for (const line of lines) {
-          const trimmed = line.trim();
-          if (!trimmed || !trimmed.startsWith("data: ")) continue;
-          
-          const dataStr = trimmed.slice(6).trim();
-          if (dataStr === "[DONE]") {
-            return { modelUsed: this.modelName, isFallback: false };
-          }
+          const lines = buffer.split("\n");
+          buffer = lines.pop() || "";
 
-          try {
-            const parsed = JSON.parse(dataStr);
-            const chunkText = parsed.choices?.[0]?.delta?.content || "";
-            if (chunkText) {
-              yield { text: chunkText };
+          for (const line of lines) {
+            const trimmed = line.trim();
+            if (!trimmed || !trimmed.startsWith("data: ")) continue;
+
+            const dataStr = trimmed.slice(6).trim();
+            if (dataStr === "[DONE]") {
+              return { modelUsed: this.modelName, isFallback: false };
             }
-          } catch {
-            // Ignore parsing errors for incomplete chunks
+
+            try {
+              const parsed = JSON.parse(dataStr);
+              const chunkText = parsed.choices?.[0]?.delta?.content || "";
+              if (chunkText) {
+                yield { text: chunkText };
+              }
+            } catch {
+              // Ignore parsing errors for incomplete chunks
+            }
           }
         }
-      }
 
-      return { modelUsed: this.modelName, isFallback: false };
-    } catch (error) {
-      const err = error as Error;
-      if (err.name === "AbortError" || err.message.includes("aborted")) {
         return { modelUsed: this.modelName, isFallback: false };
+      } catch (error) {
+        const err = this.sanitizeError(error);
+        if (err.name === "AbortError" || err.message.includes("aborted")) {
+          return { modelUsed: this.modelName, isFallback: false };
+        }
+        throw err;
       }
-      throw error;
-    }
+    }.bind(this);
+
+    return {
+      stream: streamGenerator(),
+      modelUsed: this.modelName,
+      isFallback: false,
+    };
   }
 
   async testConnection(): Promise<{ ok: boolean; message: string }> {
@@ -255,7 +348,7 @@ export class NvidiaService {
       ]);
       return { ok: true, message: "Conexão OK" };
     } catch (error) {
-      const err = error as NvidiaError;
+      const err = this.sanitizeError(error) as NvidiaError;
       const classification = err.classification || this.classifyError(err);
       
       switch (classification) {
@@ -274,10 +367,12 @@ export class NvidiaService {
   }
 
   static async fetchModels(apiKey: string): Promise<string[]> {
+    const baseUrl = getNvidiaBaseUrl();
+
     if (!apiKey) return [];
     
     try {
-      const response = await fetch(`${NVIDIA_BASE_URL}/models`, {
+      const response = await fetch(`${baseUrl}/models`, {
         headers: {
           "Authorization": `Bearer ${apiKey}`,
         },
