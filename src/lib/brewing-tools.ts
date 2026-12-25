@@ -230,3 +230,24 @@ export function optimizeRecipe(i: OptimizerInput) {
     notes: ["Sugestão estimada a partir de catálogo, estilo e limitações informadas; valide com seu equipamento e ingredientes.", ...warnings],
   };
 }
+
+// Funções puras extraídas do registro de calculadoras (scale e color)
+export function scaleAdjustedValues(v: Record<string, string>) {
+  const n = (key: string) => Number(v[key]?.replace(",", ".") ?? 0);
+  const factor = n("newVolume") / n("oldVolume");
+  return {
+    factor,
+    malt: (n("malt") * factor * n("oldEfficiency")) / n("newEfficiency"),
+    hops: n("hops") * factor,
+    yeast: n("yeast") * factor,
+  };
+}
+
+export function colorConversionValues(v: Record<string, string>) {
+  const n = (key: string) => Number(v[key]?.replace(",", ".") ?? 0);
+  const x = n("value");
+  const srm = v.unit === "srm" ? x : v.unit === "ebc" ? x / 1.97 : Math.max(0, 1.3546 * x - 0.76);
+  const ebc = v.unit === "ebc" ? x : srm * 1.97;
+  const lovibond = v.unit === "lovibond" ? x : (srm + 0.76) / 1.3546;
+  return { srm, ebc, lovibond };
+}

@@ -1,7 +1,7 @@
 /// <reference types="node" />
 import { strict as assert } from "node:assert";
 import { describe, test } from "node:test";
-import { fullVolumes, efficiencyBreakdown, dryHoppingCalc, advancedCarbonation, primingSugars, costBreakdown, recipeCostIntegrated, mashPhTool, optimizeRecipe } from "./brewing-tools";
+import { fullVolumes, efficiencyBreakdown, dryHoppingCalc, advancedCarbonation, primingSugars, costBreakdown, recipeCostIntegrated, mashPhTool, optimizeRecipe, scaleAdjustedValues, colorConversionValues } from "./brewing-tools";
 import { calculators, validateCalculator } from "./calculator-registry";
 import { defaultEquipment, type Recipe } from "./recipe-calc";
 
@@ -124,4 +124,31 @@ describe("calculadoras registradas", () => {
       for (const r of results) assert.ok(Number.isFinite(r.value), `${id} ${r.label} not finite`);
     });
   }
+});
+
+describe("scaleAdjustedValues e colorConversionValues (extrações de scale e color)", () => {
+  test("scaleAdjustedValues calcula fator, malt, hops e yeast", () => {
+    const out = scaleAdjustedValues({ oldVolume: "20", newVolume: "40", oldEfficiency: "75", newEfficiency: "80", malt: "5", hops: "50", yeast: "11" });
+    assert.ok(Math.abs(out.factor - 2) < 1e-9);
+    assert.ok(Math.abs(out.malt - 9.375) < 1e-9);
+    assert.ok(Math.abs(out.hops - 100) < 1e-9);
+    assert.ok(Math.abs(out.yeast - 22) < 1e-9);
+  });
+  test("colorConversionValues converte a partir de SRM", () => {
+    const out = colorConversionValues({ value: "10", unit: "srm" });
+    assert.ok(Math.abs(out.srm - 10) < 1e-9);
+    assert.ok(Math.abs(out.ebc - 19.7) < 1e-9);
+    assert.ok(Math.abs(out.lovibond - (10 + 0.76) / 1.3546) < 1e-9);
+  });
+  test("colorConversionValues converte a partir de EBC", () => {
+    const out = colorConversionValues({ value: "10", unit: "ebc" });
+    assert.ok(Math.abs(out.ebc - 10) < 1e-9);
+    assert.ok(Math.abs(out.srm - 10 / 1.97) < 1e-9);
+    assert.ok(Math.abs(out.lovibond - (out.srm + 0.76) / 1.3546) < 1e-9);
+  });
+  test("colorConversionValues converte a partir de Lovibond", () => {
+    const out = colorConversionValues({ value: "5", unit: "lovibond" });
+    assert.ok(Math.abs(out.lovibond - 5) < 1e-9);
+    assert.ok(Math.abs(out.srm - Math.max(0, 1.3546 * 5 - 0.76)) < 1e-9);
+  });
 });

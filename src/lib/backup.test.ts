@@ -385,3 +385,26 @@ describe("Backup e Restauração com Integridade e Segurança", () => {
     assert.equal(batches[0]?.measurements[0]?.sg, 1.015);
   });
 });
+
+describe("restoreBackup validação básica de schema", () => {
+  test("rejeita payload onde uma chave de storage é não-array", () => {
+    const payload = {
+      data: {
+        ...Object.fromEntries(Object.keys(storageKeys).map(k => [k, [{ id: "rec-1" }]])),
+        receitas: "não-array",
+      },
+    };
+    assert.throws(() => restoreBackup(payload), /Backup inválido/);
+  });
+});
+
+describe("saveSettings preserva campos existentes via merge", () => {
+  test("patch parcial não sobrescreve propriedades ausentes", () => {
+    const before = readSettings();
+    saveSettings({ theme: "dark" });
+    const after = readSettings();
+    assert.equal(after.theme, "dark");
+    assert.equal(after.language, before.language);
+    assert.equal(after.inventory, before.inventory);
+  });
+});

@@ -149,6 +149,9 @@ export function restoreBackup(value: unknown, adapter: BackupAdapter = liveBacku
   const input = value as Record<string, unknown>;
   const data = (input.data ?? input) as Record<string, unknown>;
   if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("Backup inválido");
+  for (const [name] of Object.entries(storageKeys)) {
+    if (name in data && !Array.isArray(data[name])) throw new Error("Backup inválido");
+  }
   const entries = Object.entries(storageKeys).filter(([name]) => Array.isArray(data[name]));
   if (!entries.length) throw new Error("Backup inválido");
   for (const [name] of entries) {

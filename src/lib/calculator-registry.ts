@@ -20,7 +20,7 @@ import {
 import { estimateViability, simulateStarterStage, type StarterAgitation } from "./yeast-calc";
 import { applySalts, salts, suggestSalts, sulfateChlorideRatio, totalAlkalinity, residualAlkalinity, type WaterProfile, defaultEquipment } from "./recipe-calc";
 import { estimateMashPh as estimateMashPhWater, type GrainAddition, type AcidAddition } from "./water-calc";
-import { fullVolumes, efficiencyBreakdown, dryHoppingCalc, advancedCarbonation, primingSugars, costBreakdown, mashPhTool, optimizeRecipe } from "./brewing-tools";
+import { fullVolumes, efficiencyBreakdown, dryHoppingCalc, advancedCarbonation, primingSugars, costBreakdown, mashPhTool, optimizeRecipe, scaleAdjustedValues, colorConversionValues } from "./brewing-tools";
 import { getLocale, readSettings } from "./settings";
 
 export type Values = Record<string, string>;
@@ -325,12 +325,12 @@ export const calculators: CalculatorDefinition[] = [
     note: "Maltes ajustados por volume e eficiência; lúpulos e levedura por volume. Reavalie IBU e inoculação quando mudar o equipamento.",
     validate: (v) => (n(v, "oldVolume") <= 0 ? "O volume original deve ser maior que zero." : n(v, "newEfficiency") <= 0 ? "A nova eficiência deve ser maior que zero." : undefined),
     calculate: (v) => {
-      const factor = n(v, "newVolume") / n(v, "oldVolume");
+      const a = scaleAdjustedValues(v);
       return [
-        r("Fator de volume", factor, "×"),
-        r("Malte ajustado", (n(v, "malt") * factor * n(v, "oldEfficiency")) / n(v, "newEfficiency"), "kg", 3),
-        r("Lúpulo ajustado", n(v, "hops") * factor, "g", 1),
-        r("Levedura ajustada", n(v, "yeast") * factor, "g", 1),
+        r("Fator de volume", a.factor, "×"),
+        r("Malte ajustado", a.malt, "kg", 3),
+        r("Lúpulo ajustado", a.hops, "g", 1),
+        r("Levedura ajustada", a.yeast, "g", 1),
       ];
     },
   },
@@ -374,11 +374,12 @@ export const calculators: CalculatorDefinition[] = [
     ],
     note: "SRM = 1,3546 × °Lovibond − 0,76; EBC = 1,97 × SRM. Conversão aproximada de Lovibond; limitada a zero na faixa muito clara.",
     calculate: (v) => {
-      const x = n(v, "value");
-      const srm = v.unit === "srm" ? x : v.unit === "ebc" ? x / 1.97 : Math.max(0, 1.3546 * x - 0.76);
-      const ebc = v.unit === "ebc" ? x : srm * 1.97;
-      const lovibond = v.unit === "lovibond" ? x : (srm + 0.76) / 1.3546;
-      return [r("Cor SRM", srm, "SRM"), r("Cor EBC", ebc, "EBC"), r("Cor Lovibond", lovibond, "°L")];
+      const c = colorConversionValues(v);
+      return [
+        r("Cor SRM", c.srm, "SRM"),
+        r("Cor EBC", c.ebc, "EBC"),
+        r("Cor Lovibond", c.lovibond, "°L"),
+      ];
     },
   },
   ...(
