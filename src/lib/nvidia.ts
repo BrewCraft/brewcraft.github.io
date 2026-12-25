@@ -1,4 +1,5 @@
 import { type Message } from "./gemini";
+import { buildBrewCraftSystemPrompt } from "./ai-copilot";
 
 export const NVIDIA_DEV_BASE_URL = "/api/nvidia/v1";
 const isProductionBuild = import.meta.env?.PROD === true;
@@ -88,7 +89,7 @@ export class NvidiaService {
   }
 
   private buildMessages(messages: Message[], context?: unknown): Array<{ role: string; content: string }> {
-    return messages.map((message, index) => {
+    const mapped = messages.map((message, index) => {
       const isLastMessage = index === messages.length - 1;
       let text = message.content ?? "";
       
@@ -101,6 +102,10 @@ export class NvidiaService {
       
       return { role, content: text };
     });
+    if (!mapped.some(m => m.role === "system")) {
+      return [{ role: "system", content: buildBrewCraftSystemPrompt() }, ...mapped];
+    }
+    return mapped;
   }
 
   private classifyError(error: unknown): NvidiaError["classification"] {
