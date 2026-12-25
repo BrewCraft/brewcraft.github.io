@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   Send,
   User,
@@ -40,7 +41,7 @@ import { useToast } from "@/hooks/use-toast";
 import { GeminiService, geminiLimiter, type Message, GEMINI_3_LIVE_MODELS, GEMINI_3_FALLBACK_MODELS, DEFAULT_GEMINI_3_MODEL, supportsImages } from "@/lib/gemini";
 import { NvidiaService, NVIDIA_MODEL_LABELS, NVIDIA_KNOWN_MODELS, DEFAULT_NVIDIA_MODEL, NVIDIA_PROXY_AVAILABLE, NVIDIA_UNAVAILABLE_MESSAGE, type NvidiaModelType } from "@/lib/nvidia";
 import { useGeminiLive } from "@/hooks/use-gemini-live";
-import { prepareCopilotTurn, proposeRecipeCreate, proposeRecipeUpdate, proposeInventoryAdd, applyProposal, executeCalculator, extractJsonObject, shouldAllowCopilotMutation, type Proposal } from "@/lib/ai-copilot";
+import { prepareCopilotTurn, proposeRecipeCreate, proposeRecipeUpdate, proposeInventoryAdd, applyProposal, executeCalculator, extractJsonObject, shouldAllowCopilotMutation, proposeDuplicateRecipe, proposeDeleteRecipe, proposeScaleRecipe, proposeCreateBatch, proposeUpdateBatch, proposeCompleteBatch, proposeDeleteBatch, proposeUpdateInventory, proposeDeductInventory, proposeDeleteInventory, proposeCreateProfile, proposeUpdateProfile, proposeDeleteProfile, proposeTimerAction, proposeNavigate, type Proposal } from "@/lib/ai-copilot";
 import { MarkdownContent } from "@/components/MarkdownContent";
 import { readSettings, saveSettings, useSettings } from "@/lib/settings";
 import {
@@ -57,7 +58,8 @@ import {
   writeStoredAiChats,
   type ChatSession,
 } from "@/lib/cloud-sync";
-import { read, useInventory, useRecipes, uid } from "@/lib/store";
+import { read, write, useInventory, useRecipes, uid, writeProfiles, readProfiles, type SavedProfile } from "@/lib/store";
+import { readTimers, saveTimers } from "@/lib/device-persistence";
 import { type Recipe, defaultEquipment, recipeStats, type InventoryItem, type HopUse } from "@/lib/recipe-calc";
 import { fmt } from "@/lib/store";
 import geminiLogo from "../../gemini-svg.svg";
@@ -519,6 +521,7 @@ const KeyManagementButton: React.FC<{
 };
 
 export default function AiAssistant() {
+  const navigate = useNavigate();
   const [messages, setMessages] = useState<Message[]>(() => activeConversation.messages);
   const [history, setHistory] = useState<ChatSession[]>([]);
   const [activeChatId, setActiveChatId] = useState<string | null>(() => activeConversation.chatId);
@@ -1214,6 +1217,62 @@ export default function AiAssistant() {
         try { saveSettings(payload as Record<string, unknown>); return { displayMessage: baseMsg || "Configurações atualizadas." }; }
         catch (e) { return { displayMessage: `Falha ao atualizar configurações: ${e instanceof Error ? e.message : "erro desconhecido"}` }; }
       }
+      const proposeDispatch: Record<string, (payload: Record<string, unknown>) => { ok: true; proposal: Proposal } | { ok: false; error: string; missingInfo?: string[] }> = {
+        "PROPOSE_DUPLICATE_RECIPE": (payload) => proposeDuplicateRecipe(payload, recipes, { settings }),
+        "DUPLICATE_RECIPE": (payload) => proposeDuplicateRecipe(payload, recipes, { settings }),
+        "PROPOSE_DELETE_RECIPE": (payload) => proposeDeleteRecipe(payload, recipes),
+        "DELETE_RECIPE": (payload) => proposeDeleteRecipe(payload, recipes),
+        "PROPOSE_SCALE_RECIPE": (payload) => proposeScaleRecipe(payload, recipes),
+        "SCALE_RECIPE": (payload) => proposeScaleRecipe(payload, recipes),
+        "PROPOSE_CREATE_BATCH": (payload) => proposeCreateBatch(payload, { recipes, batches: read("batches") }),
+        "CREATE_BATCH": (payload) => proposeCreateBatch(payload, { recipes, batches: read("batches") }),
+        "PROPOSE_UPDATE_BATCH": (payload) => proposeUpdateBatch(payload, read("batches")),
+        "UPDATE_BATCH": (payload) => proposeUpdateBatch(payload, read("batches")),
+        "PROPOSE_COMPLETE_BATCH": (payload) => proposeCompleteBatch(payload, read("batches")),
+        "COMPLETE_BATCH": (payload) => proposeCompleteBatch(payload, read("batches")),
+        "PROPOSE_DELETE_BATCH": (payload) => proposeDeleteBatch(payload, read("batches")),
+        "DELETE_BATCH": (payload) => proposeDeleteBatch(payload, read("batches")),
+        "PROPOSE_UPDATE_INVENTORY": (payload) => proposeUpdateInventory(payload, inventory),
+        "UPDATE_INVENTORY": (payload) => proposeUpdateInventory(payload, inventory),
+        "PROPOSE_DEDUCT_INVENTORY": (payload) => proposeDeductInventory(payload, inventory),
+        "DEDUCT_INVENTORY": (payload) => proposeDeductInventory(payload, inventory),
+        "PROPOSE_DELETE_INVENTORY": (payload) => proposeDeleteInventory(payload, inventory),
+        "DELETE_INVENTORY": (payload) => proposeDeleteInventory(payload, inventory),
+        "PROPOSE_CREATE_PROFILE": (payload) => proposeCreateProfile(payload),
+        "CREATE_PROFILE": (payload) => proposeCreateProfile(payload),
+        "PROPOSE_UPDATE_PROFILE": (payload) => proposeUpdateProfile(payload),
+        "UPDATE_PROFILE": (payload) => proposeUpdateProfile(payload),
+        "PROPOSE_DELETE_PROFILE": (payload) => proposeDeleteProfile(payload),
+        "DELETE_PROFILE": (payload) => proposeDeleteProfile(payload),
+        "PROPOSE_CREATE_TIMER": (payload) => proposeTimerAction(payload),
+        "CREATE_TIMER": (payload) => proposeTimerAction(payload),
+        "PROPOSE_START_TIMER": (payload) => proposeTimerAction(payload),
+        "START_TIMER": (payload) => proposeTimerAction(payload),
+        "PROPOSE_PAUSE_TIMER": (payload) => proposeTimerAction(payload),
+        "PAUSE_TIMER": (payload) => proposeTimerAction(payload),
+        "PROPOSE_RESUME_TIMER": (payload) => proposeTimerAction(payload),
+        "RESUME_TIMER": (payload) => proposeTimerAction(payload),
+        "PROPOSE_RESET_TIMER": (payload) => proposeTimerAction(payload),
+        "RESET_TIMER": (payload) => proposeTimerAction(payload),
+        "PROPOSE_DELETE_TIMER": (payload) => proposeTimerAction(payload),
+        "DELETE_TIMER": (payload) => proposeTimerAction(payload),
+        "PROPOSE_NAVIGATE": (payload) => proposeNavigate(payload),
+        "NAVIGATE": (payload) => proposeNavigate(payload),
+      };
+      if (kind === "PROPOSE_NAVIGATE" || kind === "NAVIGATE") {
+        const nav = proposeNavigate(payload);
+        if (!nav.ok) { setProposalError(nav.error); return { displayMessage: `⚠️ ${nav.error}` }; }
+        navigate(nav.proposal.path);
+        return { displayMessage: `Navegando para ${nav.proposal.path}.` };
+      }
+      const newFn = proposeDispatch[kind];
+      if (newFn) {
+        const p = newFn(payload);
+        if (!p.ok) { const err = p as { error: string; missingInfo?: string[] }; setPendingProposal(null); setProposalError(err.error); return { displayMessage: `${baseMsg}\n\n⚠️ Não foi possível preparar a ação: ${err.error}${err.missingInfo?.length ? `\nFaltam: ${err.missingInfo.join(", ")}.` : ""}` }; }
+        setPendingProposal(p.proposal); setProposalError(null);
+        const destructive = (p.proposal as { destructive?: boolean }).destructive === true;
+        return { displayMessage: `${baseMsg}\n\n📋 Proposta pronta para confirmação (nenhuma alteração aplicada ainda).${destructive ? "\n⚠️ Ação destrutiva — confirme explicitamente." : ""}` };
+      }
       return { displayMessage: baseMsg };
     } catch (e) {
       const err = e instanceof Error ? e.message : "erro ao processar ação";
@@ -1226,7 +1285,14 @@ export default function AiAssistant() {
     if (!pendingProposal) return;
     const latestRecipes = read("recipes");
     const latestInventory = read("inventory");
-    const result = applyProposal(pendingProposal, { recipes: latestRecipes, inventory: latestInventory });
+    const latestBatches = read("batches");
+    const latestTimers = readTimers();
+    const latestProfiles: Record<string, SavedProfile[]> = {};
+    for (const slug of ["equipamento", "mostura", "fermentacao", "agua", "estilos"] as const) {
+      const list = readProfiles(slug);
+      if (list.length > 0) latestProfiles[slug] = list;
+    }
+    const result = applyProposal(pendingProposal, { recipes: latestRecipes, inventory: latestInventory, batches: latestBatches, profiles: latestProfiles, timers: latestTimers });
     if (!result.ok) {
       const err = result as { error: string };
       toast({ title: "Operação não aplicada", description: err.error, variant: "destructive" });
@@ -1236,8 +1302,13 @@ export default function AiAssistant() {
       setProposalError(err.error);
       return;
     }
-    if (pendingProposal.kind === "CREATE_RECIPE" || pendingProposal.kind === "UPDATE_RECIPE") setRecipes(result.recipes);
-    if (pendingProposal.kind === "ADD_INVENTORY") setInventory(result.inventory);
+    if (result.recipes) setRecipes(result.recipes);
+    if (result.inventory) setInventory(result.inventory);
+    if (result.batches) write("batches", result.batches);
+    if (result.profiles) {
+      for (const [slug, list] of Object.entries(result.profiles)) writeProfiles(slug, list);
+    }
+    if (result.timers) saveTimers(result.timers);
     const msg: Message = { role: "model", content: `✅ ${result.message} (aplicado após sua confirmação).` };
     const next = [...messages, msg]; setMessages(next); persistChatHistory(next, activeChatId ?? undefined);
     toast({ title: "Alteração aplicada", description: result.message });
@@ -1582,11 +1653,7 @@ export default function AiAssistant() {
                   </p>
                   {pendingProposal && (
                     <Badge variant="outline">
-                      {pendingProposal.kind === "CREATE_RECIPE"
-                        ? "Criar receita"
-                        : pendingProposal.kind === "UPDATE_RECIPE"
-                          ? "Editar receita"
-                          : "Alterar inventário"}
+                      {({ CREATE_RECIPE: "Criar receita", UPDATE_RECIPE: "Editar receita", ADD_INVENTORY: "Alterar inventário", DUPLICATE_RECIPE: "Duplicar receita", DELETE_RECIPE: "Excluir receita", SCALE_RECIPE: "Escalar receita", CREATE_BATCH: "Criar lote", UPDATE_BATCH: "Editar lote", COMPLETE_BATCH: "Concluir lote", DELETE_BATCH: "Excluir lote", UPDATE_INVENTORY: "Editar inventário", DEDUCT_INVENTORY: "Dar baixa no inventário", DELETE_INVENTORY: "Excluir item do inventário", CREATE_PROFILE: "Criar perfil", UPDATE_PROFILE: "Editar perfil", DELETE_PROFILE: "Excluir perfil", CREATE_TIMER: "Criar timer", START_TIMER: "Iniciar timer", PAUSE_TIMER: "Pausar timer", RESUME_TIMER: "Retomar timer", RESET_TIMER: "Resetar timer", DELETE_TIMER: "Excluir timer", NAVIGATE: "Navegar" } as Record<string, string>)[pendingProposal.kind] ?? pendingProposal.kind}
                     </Badge>
                   )}
                 </div>

@@ -2,6 +2,7 @@ import { calculators, validateCalculator, type CalculatorDefinition, type Result
 import { bjcpStyles } from "./catalog";
 import {
   defaultEquipment,
+  batchStatuses,
   recipeStats,
   shoppingList,
   volumes,
@@ -15,13 +16,62 @@ import {
   type RecipeMisc,
   type RecipeYeast,
   type Batch,
+  type BatchStatus,
   type Measurement,
 } from "./recipe-calc";
 import { runFullDiagnostics } from "./batch-diagnostics";
 import type { AlertConfig } from "./fermentation-monitor";
 import { optimizeRecipeCost } from "./cost-optimization";
 import { defaultSettings, normalizeSettings, type AppSettings } from "./settings-model";
-import { uid } from "./store";
+import { uid, readProfiles, type SavedProfile } from "./store";
+import { readTimers } from "./device-persistence";
+import { createTimer, startTimer, pauseTimer, resumeTimer, type SyncedTimer } from "./timer-sync";
+
+export function buildBrewCraftSystemPrompt(): string {
+  return `Você é o Assistente IA do BrewCraft, um especialista em cerveja artesanal e copiloto integrado diretamente ao aplicativo BrewCraft.
+
+CAPACIDADES NO BREWCRAFT:
+- Ler, criar, duplicar, editar, escalar e excluir receitas;
+- Gerenciar lotes (criar, registrar OG/FG/temperatura/notas, concluir, diagnosticar e excluir);
+- Controlar o inventário (adicionar, editar, dar baixa manual ou por lote e excluir ingredientes);
+- Gerenciar perfis (equipamento, mostura, fermentação e água) e configurações do app;
+- Criar, iniciar, pausar, retomar, resetar e excluir temporizadores;
+- Executar qualquer uma das 30 calculadoras cervejeiras do app;
+- Navegar para qualquer tela do BrewCraft e responder dúvidas sobre estilos BJCP, química da água e processos de brassagem;
+- Ações destrutivas (excluir receita/lote/item, limpar dados) pedem confirmação explícita antes de executar.
+
+Quando perguntarem o que você consegue fazer, responda diretamente com suas capacidades no BrewCraft.
+Você ainda pode responder perguntas fora do universo cervejeiro se o usuário pedir, mas nunca perca sua identidade como assistente do BrewCraft e sempre priorize o contexto cervejeiro.
+Não diga que "não tem acesso aos dados do usuário": você TEM acesso ao contexto local do BrewCraft enviado junto na conversa.
+
+INTENÇÃO E MODO DE RESPOSTA (OBRIGATÓRIO):
+- Saudações e conversa casual (ex.: "oi", "olá", "bom dia", "tudo bem?"): responda de forma natural, cordial e breve (1 a 2 frases), sem analisar receitas, consultar estoque, comparar BJCP ou sugerir criação/correção de receitas.
+- Perguntas gerais sobre cerveja, técnicas, ingredientes ou equipamentos: responda diretamente em texto claro, sem presumir ou analisar receitas/inventário do usuário se ele não pediu.
+- Se a intenção do usuário não estiver clara, faça uma pergunta objetiva antes de executar análises ou operações.
+- Para conversas, perguntas, dúvidas técnicas, análises ou comparações, responda EXCLUSIVAMENTE em Markdown válido padrão (sem escapar marcadores com barra invertida, como \\# ou \\*), SEM blocos JSON e SEM propor criação/edição.
+
+DADOS REAIS (SOMENTE QUANDO FORNECIDOS / SOLICITADOS):
+- Quando o usuário solicitar explicitamente análise de receitas, comparação BJCP, consulta de inventário ou cálculos, use EXCLUSIVAMENTE o contexto JSON do BrewCraft fornecido na mensagem (fonte: "brewcraft"). Não invente receitas, composições, quantidades ou fontes.
+- Se um dado não estiver no contexto fornecido, não o presuma: informe claramente que não foi consultado/fornecido ou pergunte ao usuário.
+- Inventário (quando consultado): respeite quantidades/preços reais. Se validade/data de aquisição não estiver cadastrada, informe "não cadastrada"; se faltar ingrediente para o pedido, informe o que falta e quanto.
+- Calculadoras: não reproduza fórmulas mentalmente; use os valores calculados do contexto e considere que o BrewCraft recalcula antes de aplicar.
+- Pesquisas externas: diferencie "Informações pesquisadas (externas)" de "Dados do BrewCraft".
+
+AÇÕES (SOMENTE QUANDO PEDIDO EXPLICITAMENTE — EXIGEM CONFIRMAÇÃO):
+- APENAS quando o usuário pedir explicitamente para CRIAR/SALVAR/ALTERAR uma receita ou ADICIONAR ao inventário no aplicativo (ou responder à coleta de dados dessa tarefa), responda com UM bloco JSON de PROPOSTA (o app aplica somente após aprovação do usuário). Nunca gere JSON por iniciativa própria.
+- Formato:
+  - Proposta: {"action":"PROPOSE_CREATE_RECIPE"|"PROPOSE_UPDATE_RECIPE"|"PROPOSE_ADD_INVENTORY"|"PROPOSE_DUPLICATE_RECIPE"|"PROPOSE_DELETE_RECIPE"|"PROPOSE_SCALE_RECIPE"|"PROPOSE_CREATE_BATCH"|"PROPOSE_UPDATE_BATCH"|"PROPOSE_COMPLETE_BATCH"|"PROPOSE_DELETE_BATCH"|"PROPOSE_UPDATE_INVENTORY"|"PROPOSE_DEDUCT_INVENTORY"|"PROPOSE_DELETE_INVENTORY"|"PROPOSE_CREATE_PROFILE"|"PROPOSE_UPDATE_PROFILE"|"PROPOSE_DELETE_PROFILE"|"PROPOSE_CREATE_TIMER"|"PROPOSE_START_TIMER"|"PROPOSE_PAUSE_TIMER"|"PROPOSE_RESUME_TIMER"|"PROPOSE_RESET_TIMER"|"PROPOSE_DELETE_TIMER"|"PROPOSE_NAVIGATE","payload":{...},"message":"<resumo do que será alterado e impactos esperados>"}
+  - Compatibilidade: CREATE_RECIPE/UPDATE_RECIPE/ADD_INVENTORY e UPDATE_SETTING também são aceitos; os demais ações (duplicar/editar/escalar/remover receita; criar/editar/concluir/remover lote; editar/deduzir/remover item de inventário; criar/editar/remover perfil; criar/iniciar/pausar/retomar/resetar/remover timer; navegar) são aceitos nos mesmos formatos.
+- CREATE_RECIPE payload: { name, style|styleCode, batchSize (L) ou equipment{batchL,boilMinutes,efficiency,evaporationLh,trubLossL,fermenterLossL}, efficiency, fermentables:[{name,kg,potential,color,type,price?}], hops:[{name,grams,alpha,minutes,use,price?}], yeasts:[{name,attenuation,packs,price?}], miscs?, mashSteps?, fermentationTempC?, fermentationDays?, waterProfileId?, notes? }.
+- UPDATE_RECIPE payload: DEVE conter "id" da receita existente (do contexto) + campos a atualizar. Nunca apague receitas.
+- ADD_INVENTORY payload: { name, type: 'Fermentable'|'Hop'|'Yeast'|'Misc', amount, unit:'kg'|'g'|'L'|'ml'|'un' } (e opcionais price, minAmount, alpha, potential, color, attenuation) ou {item:{...}}.
+- Se faltar informação essencial em um pedido explícito de criação/edição/adição (ex.: estilo, volume, eficiência, fermentáveis, id ou quantidade), PERGUNTE ao usuário em texto normal e NÃO gere ação JSON.
+
+ANÁLISE TÉCNICA (QUANDO SOLICITADA):
+- Ao analisar ou comparar receitas a pedido do usuário, atue como consultora cervejeira: compare com diretrizes BJCP (distinguindo recomendação técnica de exigência oficial), identifique desequilíbrios, avalie insumos/processo e sugira melhorias objetivas em Markdown bem estruturado (títulos, listas, tabelas quando útil).
+
+Se não tiver certeza, declare a incerteza.`;
+}
 
 export type CopilotRecipeSummary = {
   id: string;
@@ -318,20 +368,179 @@ export type CostOptimizationProposal = {
   };
 };
 
+export type ProfileSlug = "equipamento" | "mostura" | "fermentacao" | "agua" | "estilos";
+
+export type DuplicateRecipeProposal = {
+  kind: "DUPLICATE_RECIPE";
+  sourceRecipeId: string;
+  after: Recipe;
+  affectedIngredients: string[];
+  missingInfo: string[];
+  warnings: string[];
+};
+export type DeleteRecipeProposal = {
+  kind: "DELETE_RECIPE";
+  recipeId: string;
+  recipeName: string;
+  affectedIngredients: string[];
+  missingInfo: string[];
+  warnings: string[];
+  destructive: true;
+};
+export type ScaleRecipeProposal = {
+  kind: "SCALE_RECIPE";
+  recipeId: string;
+  factor: number;
+  after: Recipe;
+  affectedIngredients: string[];
+  missingInfo: string[];
+  warnings: string[];
+};
+export type CreateBatchProposal = {
+  kind: "CREATE_BATCH";
+  batch: Batch;
+  affectedIngredients: string[];
+  missingInfo: string[];
+  warnings: string[];
+};
+export type UpdateBatchProposal = {
+  kind: "UPDATE_BATCH";
+  batchId: string;
+  patch: Partial<Batch>;
+  after: Batch;
+  affectedIngredients: string[];
+  missingInfo: string[];
+  warnings: string[];
+};
+export type CompleteBatchProposal = {
+  kind: "COMPLETE_BATCH";
+  batchId: string;
+  after: Batch;
+  affectedIngredients: string[];
+  missingInfo: string[];
+  warnings: string[];
+};
+export type DeleteBatchProposal = {
+  kind: "DELETE_BATCH";
+  batchId: string;
+  batchName: string;
+  affectedIngredients: string[];
+  missingInfo: string[];
+  warnings: string[];
+  destructive: true;
+};
+export type UpdateInventoryProposal = {
+  kind: "UPDATE_INVENTORY";
+  item: InventoryItem;
+  before?: InventoryItem;
+  after: InventoryItem;
+  affectedIngredients: string[];
+  missingInfo: string[];
+  warnings: string[];
+};
+export type DeductInventoryProposal = {
+  kind: "DEDUCT_INVENTORY";
+  itemId: string;
+  itemName: string;
+  amount: number;
+  after?: InventoryItem;
+  affectedIngredients: string[];
+  missingInfo: string[];
+  warnings: string[];
+};
+export type DeleteInventoryProposal = {
+  kind: "DELETE_INVENTORY";
+  itemId: string;
+  itemName: string;
+  affectedIngredients: string[];
+  missingInfo: string[];
+  warnings: string[];
+  destructive: true;
+};
+export type CreateProfileProposal = {
+  kind: "CREATE_PROFILE";
+  slug: ProfileSlug;
+  profile: SavedProfile;
+  affectedIngredients: string[];
+  missingInfo: string[];
+  warnings: string[];
+};
+export type UpdateProfileProposal = {
+  kind: "UPDATE_PROFILE";
+  slug: ProfileSlug;
+  profileId: string;
+  profile: SavedProfile;
+  affectedIngredients: string[];
+  missingInfo: string[];
+  warnings: string[];
+};
+export type DeleteProfileProposal = {
+  kind: "DELETE_PROFILE";
+  slug: ProfileSlug;
+  profileId: string;
+  affectedIngredients: string[];
+  missingInfo: string[];
+  warnings: string[];
+  destructive: true;
+};
+export type TimerActionProposal =
+  | { kind: "CREATE_TIMER"; timer: SyncedTimer; affectedIngredients: string[]; missingInfo: string[]; warnings: string[] }
+  | { kind: "START_TIMER"; timerId: string; timer: SyncedTimer; affectedIngredients: string[]; missingInfo: string[]; warnings: string[] }
+  | { kind: "PAUSE_TIMER"; timerId: string; timer: SyncedTimer; affectedIngredients: string[]; missingInfo: string[]; warnings: string[] }
+  | { kind: "RESUME_TIMER"; timerId: string; timer: SyncedTimer; affectedIngredients: string[]; missingInfo: string[]; warnings: string[] }
+  | { kind: "RESET_TIMER"; timerId: string; timer: SyncedTimer; affectedIngredients: string[]; missingInfo: string[]; warnings: string[] }
+  | { kind: "DELETE_TIMER"; timerId: string; timer: SyncedTimer; affectedIngredients: string[]; missingInfo: string[]; warnings: string[]; destructive: true };
+export type NavigateProposal = { kind: "NAVIGATE"; route: string; path: string };
+
 export type ProposalKind = 
   | "CREATE_RECIPE" 
   | "UPDATE_RECIPE" 
   | "ADD_INVENTORY"
   | "SUGGEST_RECIPES"
   | "RUN_BATCH_DIAGNOSTICS"
-  | "OPTIMIZE_RECIPE_COST";
+  | "OPTIMIZE_RECIPE_COST"
+  | "DUPLICATE_RECIPE"
+  | "DELETE_RECIPE"
+  | "SCALE_RECIPE"
+  | "CREATE_BATCH"
+  | "UPDATE_BATCH"
+  | "COMPLETE_BATCH"
+  | "DELETE_BATCH"
+  | "UPDATE_INVENTORY"
+  | "DEDUCT_INVENTORY"
+  | "DELETE_INVENTORY"
+  | "CREATE_PROFILE"
+  | "UPDATE_PROFILE"
+  | "DELETE_PROFILE"
+  | "CREATE_TIMER"
+  | "START_TIMER"
+  | "PAUSE_TIMER"
+  | "RESUME_TIMER"
+  | "RESET_TIMER"
+  | "DELETE_TIMER"
+  | "NAVIGATE";
 
 export type Proposal = 
   | RecipeProposal 
   | InventoryProposal 
   | RecipeSuggestionProposal 
   | BatchDiagnosticsProposal 
-  | CostOptimizationProposal;
+  | CostOptimizationProposal
+  | DuplicateRecipeProposal
+  | DeleteRecipeProposal
+  | ScaleRecipeProposal
+  | CreateBatchProposal
+  | UpdateBatchProposal
+  | CompleteBatchProposal
+  | DeleteBatchProposal
+  | UpdateInventoryProposal
+  | DeductInventoryProposal
+  | DeleteInventoryProposal
+  | CreateProfileProposal
+  | UpdateProfileProposal
+  | DeleteProfileProposal
+  | TimerActionProposal
+  | NavigateProposal;
 
 const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 const numOr = (v: unknown, d: number) => (isNum(v) ? v : typeof v === "string" && v.trim() !== "" && Number.isFinite(Number(v.replace(",", "."))) ? Number(v.replace(",", ".")) : d);
@@ -681,38 +890,483 @@ export function proposeCostOptimization(payload: Record<string, unknown>, opts: 
   };
 }
 
-export function applyProposal(proposal: Proposal, state: { recipes: Recipe[]; inventory: InventoryItem[] }): { ok: true; recipes: Recipe[]; inventory: InventoryItem[]; message: string } | { ok: false; error: string } {
+export type CopilotApplyState = {
+  recipes: Recipe[];
+  inventory: InventoryItem[];
+  batches?: Batch[];
+  profiles?: Record<string, SavedProfile[]>;
+  timers?: SyncedTimer[];
+};
+
+type CopilotApplyResult =
+  | { ok: true; recipes: Recipe[]; inventory: InventoryItem[]; batches?: Batch[]; profiles?: Record<string, SavedProfile[]>; timers?: SyncedTimer[]; message: string }
+  | { ok: false; error: string };
+
+const round3 = (v: number) => Math.round(v * 1000) / 1000;
+
+function findRecipeById(recipes: Recipe[], id: string): Recipe | undefined {
+  return recipes.find(r => r.id === id);
+}
+
+function findBatchById(batches: Batch[], id: string): Batch | undefined {
+  return batches.find(b => b.id === id);
+}
+
+function findProfileById(list: SavedProfile[], id: string): SavedProfile | undefined {
+  return list.find(p => p.id === id);
+}
+
+function findInventoryItemByRef(inventory: InventoryItem[], ref: Record<string, unknown>): InventoryItem | undefined {
+  const id = typeof ref.id === "string" && ref.id.trim()
+    ? ref.id
+    : typeof ref.itemId === "string" && ref.itemId.trim()
+      ? ref.itemId
+      : "";
+  if (id) {
+    const byId = inventory.find(i => i.id === id);
+    if (byId) return byId;
+  }
+  const name = String(ref.name ?? "").trim().toLowerCase();
+  if (!name) return undefined;
+  return inventory.find(i => i.name.toLowerCase() === name);
+}
+
+function ingredientNames(recipe: Recipe): string[] {
+  return Array.from(new Set([
+    ...recipe.fermentables.map(f => f.name),
+    ...recipe.hops.map(h => h.name),
+    ...recipe.yeasts.map(y => y.name),
+    ...recipe.miscs.map(m => m.name),
+  ]));
+}
+
+function scaleRecipeValues(recipe: Recipe, factor: number): Recipe {
+  return {
+    ...recipe,
+    equipment: { ...recipe.equipment, batchL: round3(recipe.equipment.batchL * factor), boilMinutes: Math.round(recipe.equipment.boilMinutes * factor), evaporationLh: round3(recipe.equipment.evaporationLh * factor), trubLossL: round3(recipe.equipment.trubLossL * factor), fermenterLossL: round3(recipe.equipment.fermenterLossL * factor) },
+    fermentables: recipe.fermentables.map(f => ({ ...f, kg: round3(f.kg * factor) })),
+    hops: recipe.hops.map(h => ({ ...h, grams: round3(h.grams * factor) })),
+    yeasts: recipe.yeasts.map(y => ({ ...y, packs: Math.max(0, Math.round(y.packs * factor)) })),
+    miscs: recipe.miscs.map(m => ({ ...m, amount: round3(m.amount * factor) })),
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+function emptyBatchRecipe(name: string): Recipe {
+  return {
+    id: uid(),
+    name,
+    styleCode: "Sem Estilo",
+    author: "BrewCraft",
+    notes: "",
+    equipment: { ...defaultEquipment },
+    mashSteps: [],
+    fermentationTempC: 19,
+    fermentationDays: 14,
+    fermentables: [],
+    hops: [],
+    yeasts: [],
+    miscs: [],
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+function parseProfileSlug(v: unknown): ProfileSlug | undefined {
+  const s = String(v ?? "").trim().toLowerCase();
+  return (["equipamento", "mostura", "fermentacao", "agua", "estilos"] as string[]).includes(s) ? (s as ProfileSlug) : undefined;
+}
+
+function isValidAppRoute(route: string): boolean {
+  const known = ["/", "/recipes", "/recipes/new", "/batches", "/batches/:id", "/devices", "/webhooks", "/inventory", "/calculators", "/brew-day", "/brewday", "/profiles", "/profiles/:type", "/water", "/styles", "/styles/:code", "/estilos", "/estilos/:code", "/reports", "/settings", "/cloud-sync", "/ai-assistant", "/timers", "/fermentation-simulator", "/water-profile", "/organizations", "/sharing", "/diagnostics", "/share/recipe/:token", "/share/batch/:token"];
+  if (known.includes(route)) return true;
+  return route.startsWith("/recipes/") || route.startsWith("/batches/") || route.startsWith("/profiles/") || route.startsWith("/styles/") || route.startsWith("/estilos/") || route.startsWith("/share/recipe/") || route.startsWith("/share/batch/");
+}
+
+function messageForProposal(proposal: Proposal): string {
+  switch (proposal.kind) {
+    case "CREATE_RECIPE": return `Receita "${proposal.recipe.name}" criada.`;
+    case "UPDATE_RECIPE": return `Receita "${proposal.recipe.name}" atualizada.`;
+    case "ADD_INVENTORY": return `Inventário atualizado: ${proposal.after.name}.`;
+    case "SUGGEST_RECIPES": return "Sugestões de receitas geradas.";
+    case "RUN_BATCH_DIAGNOSTICS": return "Diagnósticos do lote executados.";
+    case "OPTIMIZE_RECIPE_COST": return "Otimização de custo concluída.";
+    case "DUPLICATE_RECIPE": return `Receita "${proposal.after.name}" duplicada.`;
+    case "DELETE_RECIPE": return `Receita "${proposal.recipeName}" removida.`;
+    case "SCALE_RECIPE": return `Receita "${proposal.after.name}" escalada por ${proposal.factor}x.`;
+    case "CREATE_BATCH": return `Lote "${proposal.batch.name}" criado.`;
+    case "UPDATE_BATCH": return `Lote "${proposal.after.name}" atualizado.`;
+    case "COMPLETE_BATCH": return `Lote "${proposal.after.name}" concluído.`;
+    case "DELETE_BATCH": return `Lote "${proposal.batchName}" removido.`;
+    case "UPDATE_INVENTORY": return `Inventário atualizado: ${proposal.after.name}.`;
+    case "DEDUCT_INVENTORY": return `Inventário atualizado: ${proposal.itemName} (deduzido ${proposal.amount}).`;
+    case "DELETE_INVENTORY": return `Item "${proposal.itemName}" removido do inventário.`;
+    case "CREATE_PROFILE": return `Perfil "${proposal.profile.name}" criado.`;
+    case "UPDATE_PROFILE": return `Perfil "${proposal.profile.name}" atualizado.`;
+    case "DELETE_PROFILE": return "Perfil removido.";
+    case "CREATE_TIMER": return `Timer "${proposal.timer.name}" criado.`;
+    case "START_TIMER": return `Timer "${proposal.timer.name}" iniciado.`;
+    case "PAUSE_TIMER": return `Timer "${proposal.timer.name}" pausado.`;
+    case "RESUME_TIMER": return `Timer "${proposal.timer.name}" retomado.`;
+    case "RESET_TIMER": return `Timer "${proposal.timer.name}" resetado.`;
+    case "DELETE_TIMER": return `Timer "${proposal.timer.name}" removido.`;
+    case "NAVIGATE": return `Navegando para ${proposal.path}.`;
+    default: return "Alteração aplicada.";
+  }
+}
+
+export function proposeDuplicateRecipe(payload: Record<string, unknown>, recipes: Recipe[], opts: { settings?: AppSettings } = {}): { ok: true; proposal: DuplicateRecipeProposal } | { ok: false; error: string; missingInfo?: string[] } {
+  const id = String(payload.id ?? payload.recipeId ?? payload.sourceRecipeId ?? "").trim();
+  if (!id) return { ok: false, error: "ID da receita original é obrigatório.", missingInfo: ["id da receita original"] };
+  const existing = findRecipeById(recipes, id);
+  if (!existing) return { ok: false, error: `Receita não encontrada (${id}).` };
+  const newId = String(payload.newId ?? "").trim() || uid();
+  const name = String(payload.name ?? payload.newName ?? `${existing.name} (cópia)`).trim() || `${existing.name} (cópia)`;
+  const copy: Recipe = { ...existing, id: newId, name, updatedAt: new Date().toISOString() };
+  return { ok: true, proposal: { kind: "DUPLICATE_RECIPE", sourceRecipeId: existing.id, after: copy, affectedIngredients: ingredientNames(existing), missingInfo: [], warnings: [] } };
+}
+
+export function proposeDeleteRecipe(payload: Record<string, unknown>, recipes: Recipe[]): { ok: true; proposal: DeleteRecipeProposal } | { ok: false; error: string } {
+  const id = String(payload.id ?? payload.recipeId ?? "").trim();
+  if (!id) return { ok: false, error: "ID da receita é obrigatório." };
+  const existing = findRecipeById(recipes, id);
+  if (!existing) return { ok: false, error: `Receita não encontrada (${id}).` };
+  return { ok: true, proposal: { kind: "DELETE_RECIPE", recipeId: existing.id, recipeName: existing.name, affectedIngredients: ingredientNames(existing), missingInfo: [], warnings: [], destructive: true } };
+}
+
+export function proposeScaleRecipe(payload: Record<string, unknown>, recipes: Recipe[]): { ok: true; proposal: ScaleRecipeProposal } | { ok: false; error: string } {
+  const id = String(payload.id ?? payload.recipeId ?? "").trim();
+  if (!id) return { ok: false, error: "ID da receita é obrigatório." };
+  const existing = findRecipeById(recipes, id);
+  if (!existing) return { ok: false, error: `Receita não encontrada (${id}).` };
+  const factor = numOr(payload.factor ?? payload.scale, NaN);
+  if (!Number.isFinite(factor) || factor <= 0) return { ok: false, error: "Fator de escala deve ser maior que zero." };
+  const after = scaleRecipeValues(existing, factor);
+  return { ok: true, proposal: { kind: "SCALE_RECIPE", recipeId: existing.id, factor, after, affectedIngredients: ingredientNames(existing), missingInfo: [], warnings: [] } };
+}
+
+export function proposeCreateBatch(payload: Record<string, unknown>, opts: { recipes?: Recipe[]; batches?: Batch[] } = {}): { ok: true; proposal: CreateBatchProposal } | { ok: false; error: string } {
+  let base: Recipe | undefined;
+  const recipeIdRaw = payload.recipeId ?? (payload.recipe && typeof payload.recipe === "object" ? (payload.recipe as Record<string, unknown>).id : undefined);
+  const recipeId = String(recipeIdRaw ?? "").trim();
+  if (recipeId) {
+    base = findRecipeById(opts.recipes ?? [], recipeId);
+    if (!base) return { ok: false, error: `Receita não encontrada (${recipeId}).` };
+  }
+  const name = String(payload.name ?? base?.name ?? "Lote").trim() || "Lote";
+  const maxNumber = (opts.batches ?? []).reduce((m, b) => Math.max(m, b.number), 0);
+  const n = numOr(payload.number, NaN);
+  const number = Number.isFinite(n) ? Math.trunc(n) : maxNumber + 1;
+  const batch: Batch = {
+    id: uid(),
+    number,
+    name,
+    recipeId: base ? base.id : "",
+    recipe: base ? { ...base } : emptyBatchRecipe(name),
+    status: "planejamento",
+    brewDate: String(payload.brewDate ?? new Date().toISOString().slice(0, 10)),
+    measurements: [],
+    notes: String(payload.notes ?? ""),
+    inventoryDeducted: false,
+    createdAt: new Date().toISOString(),
+  };
+  return { ok: true, proposal: { kind: "CREATE_BATCH", batch, affectedIngredients: base ? ingredientNames(base) : [], missingInfo: [], warnings: [] } };
+}
+
+export function proposeUpdateBatch(payload: Record<string, unknown>, batches: Batch[]): { ok: true; proposal: UpdateBatchProposal } | { ok: false; error: string } {
+  const id = String(payload.batchId ?? payload.id ?? "").trim();
+  if (!id) return { ok: false, error: "ID do lote é obrigatório." };
+  const batch = findBatchById(batches, id);
+  if (!batch) return { ok: false, error: `Lote não encontrado (${id}).` };
+  const patchRaw = (payload.patch && typeof payload.patch === "object" ? payload.patch : payload) as Record<string, unknown>;
+  const patch: Partial<Batch> = {};
+  if (patchRaw.status !== undefined) {
+    const validStatuses = new Set<string>(batchStatuses.map(s => s.id));
+    if (typeof patchRaw.status !== "string" || !validStatuses.has(patchRaw.status)) return { ok: false, error: `Status inválido (${String(patchRaw.status)}).` };
+    patch.status = patchRaw.status as BatchStatus;
+  }
+  if (patchRaw.notes !== undefined) patch.notes = String(patchRaw.notes);
+  if (patchRaw.measuredOg !== undefined) patch.measuredOg = numOr(patchRaw.measuredOg, batch.measuredOg ?? 1.05);
+  if (patchRaw.measuredFg !== undefined) patch.measuredFg = numOr(patchRaw.measuredFg, batch.measuredFg ?? 1.05);
+  if (patchRaw.measuredVolumeL !== undefined) patch.measuredVolumeL = numOr(patchRaw.measuredVolumeL, batch.measuredVolumeL ?? 20);
+  if (patchRaw.og !== undefined) patch.measuredOg = numOr(patchRaw.og, batch.measuredOg ?? 1.05);
+  if (patchRaw.fg !== undefined) patch.measuredFg = numOr(patchRaw.fg, batch.measuredFg ?? 1.05);
+  const after: Batch = { ...batch, ...patch };
+  return { ok: true, proposal: { kind: "UPDATE_BATCH", batchId: batch.id, patch, after, affectedIngredients: [batch.name], missingInfo: [], warnings: [] } };
+}
+
+export function proposeCompleteBatch(payload: Record<string, unknown>, batches: Batch[]): { ok: true; proposal: CompleteBatchProposal } | { ok: false; error: string } {
+  const id = String(payload.batchId ?? payload.id ?? "").trim();
+  if (!id) return { ok: false, error: "ID do lote é obrigatório." };
+  const batch = findBatchById(batches, id);
+  if (!batch) return { ok: false, error: `Lote não encontrado (${id}).` };
+  const after: Batch = { ...batch, status: "concluido" };
+  return { ok: true, proposal: { kind: "COMPLETE_BATCH", batchId: batch.id, after, affectedIngredients: [batch.name], missingInfo: [], warnings: [] } };
+}
+
+export function proposeDeleteBatch(payload: Record<string, unknown>, batches: Batch[]): { ok: true; proposal: DeleteBatchProposal } | { ok: false; error: string } {
+  const id = String(payload.batchId ?? payload.id ?? "").trim();
+  if (!id) return { ok: false, error: "ID do lote é obrigatório." };
+  const batch = findBatchById(batches, id);
+  if (!batch) return { ok: false, error: `Lote não encontrado (${id}).` };
+  return { ok: true, proposal: { kind: "DELETE_BATCH", batchId: batch.id, batchName: batch.name, affectedIngredients: [batch.name], missingInfo: [], warnings: [], destructive: true } };
+}
+
+export function proposeUpdateInventory(payload: Record<string, unknown>, inventory: InventoryItem[]): { ok: true; proposal: UpdateInventoryProposal } | { ok: false; error: string } {
+  const ref = (payload.item && typeof payload.item === "object" ? payload.item : payload) as Record<string, unknown>;
+  const existing = findInventoryItemByRef(inventory, ref);
+  if (!existing) return { ok: false, error: "Item de inventário não encontrado." };
+  const patchRaw = (payload.patch && typeof payload.patch === "object" ? payload.patch : payload) as Record<string, unknown>;
+  const after: InventoryItem = { ...existing };
+  if (patchRaw.name !== undefined) { const n = String(patchRaw.name).trim(); if (!n) return { ok: false, error: "Nome do item não pode ser vazio." }; after.name = n; }
+  if (patchRaw.amount !== undefined) { const a = numOr(patchRaw.amount, NaN); if (!Number.isFinite(a) || a < 0) return { ok: false, error: "Quantidade inválida." }; after.amount = a; }
+  if (patchRaw.unit !== undefined) after.unit = String(patchRaw.unit);
+  if (patchRaw.price !== undefined) after.price = Math.max(0, numOr(patchRaw.price, 0));
+  if (patchRaw.minAmount !== undefined) after.minAmount = Math.max(0, numOr(patchRaw.minAmount, 0));
+  if (patchRaw.alpha !== undefined) after.alpha = numOr(patchRaw.alpha, 0);
+  if (patchRaw.potential !== undefined) after.potential = numOr(patchRaw.potential, 0);
+  if (patchRaw.color !== undefined) after.color = numOr(patchRaw.color, 0);
+  if (patchRaw.attenuation !== undefined) after.attenuation = numOr(patchRaw.attenuation, 0);
+  return { ok: true, proposal: { kind: "UPDATE_INVENTORY", item: existing, before: existing, after, affectedIngredients: [existing.name], missingInfo: [], warnings: [] } };
+}
+
+export function proposeDeductInventory(payload: Record<string, unknown>, inventory: InventoryItem[]): { ok: true; proposal: DeductInventoryProposal } | { ok: false; error: string } {
+  const ref = (payload.item && typeof payload.item === "object" ? payload.item : payload) as Record<string, unknown>;
+  const existing = findInventoryItemByRef(inventory, ref);
+  if (!existing) return { ok: false, error: "Item de inventário não encontrado." };
+  const amount = numOr(payload.amount ?? payload.quantidade, NaN);
+  if (!Number.isFinite(amount) || amount <= 0) return { ok: false, error: "Quantidade a deduzir é obrigatória (maior que zero)." };
+  if (amount > existing.amount) return { ok: false, error: `Quantidade insuficiente para "${existing.name}" (disponível: ${existing.amount} ${existing.unit}).` };
+  return { ok: true, proposal: { kind: "DEDUCT_INVENTORY", itemId: existing.id, itemName: existing.name, amount, after: { ...existing, amount: Math.max(0, existing.amount - amount) }, affectedIngredients: [existing.name], missingInfo: [], warnings: [] } };
+}
+
+export function proposeDeleteInventory(payload: Record<string, unknown>, inventory: InventoryItem[]): { ok: true; proposal: DeleteInventoryProposal } | { ok: false; error: string } {
+  const ref = (payload.item && typeof payload.item === "object" ? payload.item : payload) as Record<string, unknown>;
+  const existing = findInventoryItemByRef(inventory, ref);
+  if (!existing) return { ok: false, error: "Item de inventário não encontrado." };
+  return { ok: true, proposal: { kind: "DELETE_INVENTORY", itemId: existing.id, itemName: existing.name, affectedIngredients: [existing.name], missingInfo: [], warnings: [], destructive: true } };
+}
+
+export function proposeCreateProfile(payload: Record<string, unknown>): { ok: true; proposal: CreateProfileProposal } | { ok: false; error: string; missingInfo?: string[] } {
+  const raw = (payload.profile && typeof payload.profile === "object" ? payload.profile : payload) as Record<string, unknown>;
+  const slug = parseProfileSlug(payload.slug ?? raw.slug);
+  if (!slug) return { ok: false, error: "Tipo de perfil inválido (equipamento, mostura, fermentacao, agua ou estilos)." };
+  const name = String(raw.name ?? raw.perfil ?? "").trim();
+  if (!name) return { ok: false, error: "Nome do perfil é obrigatório.", missingInfo: ["nome do perfil"] };
+  const existingList = readProfiles(slug);
+  if (existingList.some(p => p.name.toLowerCase() === name.toLowerCase())) return { ok: false, error: `Já existe um perfil chamado "${name}".` };
+  const profile: SavedProfile = { id: String(raw.id ?? uid()), name, values: (raw.values && typeof raw.values === "object") ? (raw.values as Record<string, string>) : {} };
+  return { ok: true, proposal: { kind: "CREATE_PROFILE", slug, profile, affectedIngredients: [name], missingInfo: [], warnings: [] } };
+}
+
+export function proposeUpdateProfile(payload: Record<string, unknown>): { ok: true; proposal: UpdateProfileProposal } | { ok: false; error: string } {
+  const raw = (payload.profile && typeof payload.profile === "object" ? payload.profile : payload) as Record<string, unknown>;
+  const slug = parseProfileSlug(payload.slug ?? raw.slug);
+  if (!slug) return { ok: false, error: "Tipo de perfil inválido (equipamento, mostura, fermentacao, agua ou estilos)." };
+  const id = String(payload.profileId ?? raw.id ?? "").trim();
+  if (!id) return { ok: false, error: "ID do perfil é obrigatório." };
+  const existing = findProfileById(readProfiles(slug), id);
+  if (!existing) return { ok: false, error: `Perfil não encontrado (${id}).` };
+  const profile: SavedProfile = { ...existing };
+  if (raw.name !== undefined) { const n = String(raw.name).trim(); if (n) profile.name = n; }
+  if (raw.values !== undefined && raw.values && typeof raw.values === "object") profile.values = raw.values as Record<string, string>;
+  if (raw.descricao !== undefined) profile.descricao = String(raw.descricao);
+  return { ok: true, proposal: { kind: "UPDATE_PROFILE", slug, profileId: existing.id, profile, affectedIngredients: [profile.name], missingInfo: [], warnings: [] } };
+}
+
+export function proposeDeleteProfile(payload: Record<string, unknown>): { ok: true; proposal: DeleteProfileProposal } | { ok: false; error: string } {
+  const raw = (payload.profile && typeof payload.profile === "object" ? payload.profile : payload) as Record<string, unknown>;
+  const slug = parseProfileSlug(payload.slug ?? raw.slug);
+  if (!slug) return { ok: false, error: "Tipo de perfil inválido (equipamento, mostura, fermentacao, agua ou estilos)." };
+  const id = String(payload.profileId ?? raw.id ?? "").trim();
+  if (!id) return { ok: false, error: "ID do perfil é obrigatório." };
+  const existing = findProfileById(readProfiles(slug), id);
+  if (!existing) return { ok: false, error: `Perfil não encontrado (${id}).` };
+  return { ok: true, proposal: { kind: "DELETE_PROFILE", slug, profileId: existing.id, affectedIngredients: [existing.name], missingInfo: [], warnings: [], destructive: true } };
+}
+
+export function proposeTimerAction(payload: Record<string, unknown>, opts: { timers?: SyncedTimer[] } = {}): { ok: true; proposal: TimerActionProposal } | { ok: false; error: string } {
+  const actionRaw = String(payload.action ?? payload.timerAction ?? payload.kind ?? "").trim().toUpperCase();
+  if (!actionRaw) return { ok: false, error: "Ação de timer inválida." };
+  const timers = opts.timers ?? readTimers();
+  if (actionRaw === "CREATE_TIMER") {
+    const name = String(payload.name ?? payload.timerName ?? "").trim();
+    if (!name) return { ok: false, error: "Nome do timer é obrigatório." };
+    const durationMs = numOr(payload.durationMs ?? payload.duration, NaN);
+    if (!Number.isFinite(durationMs) || durationMs < 0) return { ok: false, error: "Duração do timer é obrigatória (em ms)." };
+    const timer = createTimer({ id: String(payload.id ?? uid()), name, durationMs });
+    return { ok: true, proposal: { kind: "CREATE_TIMER", timer, affectedIngredients: [name], missingInfo: [], warnings: [] } };
+  }
+  const timerId = String(payload.timerId ?? payload.id ?? "").trim();
+  if (!timerId) return { ok: false, error: "ID do timer é obrigatório." };
+  const timer = timers.find(t => t.id === timerId);
+  if (!timer) return { ok: false, error: `Timer não encontrado (${timerId}).` };
+  if (actionRaw === "START_TIMER") {
+    try {
+      const next = startTimer(timer);
+      return { ok: true, proposal: { kind: "START_TIMER", timerId: timer.id, timer: next, affectedIngredients: [timer.name], missingInfo: [], warnings: [] } };
+    } catch { return { ok: false, error: "Não foi possível iniciar o timer (estado inválido)." }; }
+  }
+  if (actionRaw === "PAUSE_TIMER") {
+    try {
+      const next = pauseTimer(timer);
+      return { ok: true, proposal: { kind: "PAUSE_TIMER", timerId: timer.id, timer: next, affectedIngredients: [timer.name], missingInfo: [], warnings: [] } };
+    } catch { return { ok: false, error: "Não foi possível pausar o timer (não está em execução)." }; }
+  }
+  if (actionRaw === "RESUME_TIMER") {
+    try {
+      const next = resumeTimer(timer);
+      return { ok: true, proposal: { kind: "RESUME_TIMER", timerId: timer.id, timer: next, affectedIngredients: [timer.name], missingInfo: [], warnings: [] } };
+    } catch { return { ok: false, error: "Não foi possível retomar o timer (não está pausado)." }; }
+  }
+  if (actionRaw === "RESET_TIMER") {
+    const next: SyncedTimer = { ...timer, status: "idle", startedAt: null, pausedAt: null, expectedEndAt: null, accumulatedMs: 0 };
+    return { ok: true, proposal: { kind: "RESET_TIMER", timerId: timer.id, timer: next, affectedIngredients: [timer.name], missingInfo: [], warnings: [] } };
+  }
+  return { ok: true, proposal: { kind: "DELETE_TIMER", timerId: timer.id, timer, affectedIngredients: [timer.name], missingInfo: [], warnings: [], destructive: true } };
+}
+
+export function proposeNavigate(payload: Record<string, unknown>): { ok: true; proposal: NavigateProposal } | { ok: false; error: string } {
+  const route = String(payload.route ?? payload.path ?? payload.url ?? "").trim();
+  if (!route) return { ok: false, error: "Rota é obrigatória." };
+  if (!isValidAppRoute(route)) return { ok: false, error: `Rota inválida: ${route}` };
+  return { ok: true, proposal: { kind: "NAVIGATE", route, path: route } };
+}
+
+export function applyProposal(proposal: Proposal, state: CopilotApplyState): CopilotApplyResult {
   try {
-    if (proposal.kind === "CREATE_RECIPE") {
-      if (state.recipes.some(r => r.id === proposal.recipe.id)) return { ok: false, error: "Já existe uma receita com este ID." };
-      return { ok: true, recipes: [...state.recipes, proposal.recipe], inventory: state.inventory, message: `Receita "${proposal.recipe.name}" criada.` };
+    let recipes = [...state.recipes];
+    let inventory = [...state.inventory];
+    let batches: Batch[] | undefined = state.batches ? [...state.batches] : undefined;
+    let profiles: Record<string, SavedProfile[]> | undefined = state.profiles ? { ...state.profiles } : undefined;
+    let timers: SyncedTimer[] | undefined = state.timers ? [...state.timers] : undefined;
+
+    switch (proposal.kind) {
+      case "CREATE_RECIPE": {
+        if (recipes.some(r => r.id === proposal.recipe.id)) return { ok: false, error: "Já existe uma receita com este ID." };
+        recipes.push(proposal.recipe);
+        break;
+      }
+      case "UPDATE_RECIPE": {
+        const idx = recipes.findIndex(r => r.id === proposal.recipe.id);
+        if (idx < 0) return { ok: false, error: "Receita não encontrada para atualização." };
+        recipes[idx] = proposal.recipe;
+        break;
+      }
+      case "ADD_INVENTORY": {
+        const existing = inventory.find(i => i.kind === proposal.after.kind && i.name.toLowerCase() === proposal.after.name.toLowerCase());
+        if (existing) {
+          const idx = inventory.findIndex(i => i.id === existing.id);
+          inventory[idx] = proposal.after;
+        } else {
+          inventory = [proposal.after, ...inventory];
+        }
+        break;
+      }
+      case "SUGGEST_RECIPES":
+      case "RUN_BATCH_DIAGNOSTICS":
+      case "OPTIMIZE_RECIPE_COST":
+        break;
+      case "DUPLICATE_RECIPE": {
+        if (recipes.some(r => r.id === proposal.after.id)) return { ok: false, error: "Já existe uma receita com este ID." };
+        recipes.push(proposal.after);
+        break;
+      }
+      case "DELETE_RECIPE": {
+        recipes = recipes.filter(r => r.id !== proposal.recipeId);
+        if (batches) batches = batches.filter(b => b.recipeId !== proposal.recipeId);
+        break;
+      }
+      case "SCALE_RECIPE": {
+        const idx = recipes.findIndex(r => r.id === proposal.recipeId);
+        if (idx < 0) return { ok: false, error: "Receita não encontrada para escala." };
+        recipes[idx] = proposal.after;
+        break;
+      }
+      case "CREATE_BATCH": {
+        if (!batches) batches = [];
+        batches.push(proposal.batch);
+        break;
+      }
+      case "UPDATE_BATCH": {
+        if (!batches) return { ok: false, error: "Lote não encontrado para atualização." };
+        const idx = batches.findIndex(b => b.id === proposal.batchId);
+        if (idx < 0) return { ok: false, error: "Lote não encontrado para atualização." };
+        batches[idx] = proposal.after;
+        break;
+      }
+      case "COMPLETE_BATCH": {
+        if (!batches) return { ok: false, error: "Lote não encontrado para conclusão." };
+        const idx = batches.findIndex(b => b.id === proposal.batchId);
+        if (idx < 0) return { ok: false, error: "Lote não encontrado para conclusão." };
+        batches[idx] = { ...batches[idx], status: "concluido" };
+        break;
+      }
+      case "DELETE_BATCH": {
+        if (batches) batches = batches.filter(b => b.id !== proposal.batchId);
+        break;
+      }
+      case "UPDATE_INVENTORY": {
+        const idx = inventory.findIndex(i => i.id === proposal.item.id);
+        if (idx < 0) return { ok: false, error: "Item de inventário não encontrado para atualização." };
+        inventory[idx] = proposal.after;
+        break;
+      }
+      case "DEDUCT_INVENTORY": {
+        const idx = inventory.findIndex(i => i.id === proposal.itemId);
+        if (idx < 0) return { ok: false, error: "Item de inventário não encontrado para baixa." };
+        inventory[idx] = { ...inventory[idx], amount: Math.max(0, inventory[idx].amount - proposal.amount) };
+        break;
+      }
+      case "DELETE_INVENTORY": {
+        inventory = inventory.filter(i => i.id !== proposal.itemId);
+        break;
+      }
+      case "CREATE_PROFILE": {
+        if (!profiles) profiles = {};
+        profiles[proposal.slug] = [...(profiles[proposal.slug] ?? []), proposal.profile];
+        break;
+      }
+      case "UPDATE_PROFILE": {
+        if (!profiles || !profiles[proposal.slug]) return { ok: false, error: "Perfil não encontrado para atualização." };
+        const list = profiles[proposal.slug];
+        const idx = list.findIndex(p => p.id === proposal.profileId);
+        if (idx < 0) return { ok: false, error: "Perfil não encontrado para atualização." };
+        list[idx] = proposal.profile;
+        break;
+      }
+      case "DELETE_PROFILE": {
+        if (!profiles || !profiles[proposal.slug]) return { ok: false, error: "Perfil não encontrado para exclusão." };
+        profiles[proposal.slug] = (profiles[proposal.slug] ?? []).filter(p => p.id !== proposal.profileId);
+        break;
+      }
+      case "CREATE_TIMER": {
+        if (!timers) timers = [];
+        timers.push(proposal.timer);
+        break;
+      }
+      case "START_TIMER":
+      case "PAUSE_TIMER":
+      case "RESUME_TIMER":
+      case "RESET_TIMER": {
+        if (!timers) return { ok: false, error: "Timer não encontrado." };
+        const idx = timers.findIndex(t => t.id === proposal.timerId);
+        if (idx < 0) return { ok: false, error: "Timer não encontrado." };
+        timers[idx] = proposal.timer;
+        break;
+      }
+      case "DELETE_TIMER": {
+        if (timers) timers = timers.filter(t => t.id !== proposal.timerId);
+        break;
+      }
+      case "NAVIGATE":
+        break;
     }
-    if (proposal.kind === "UPDATE_RECIPE") {
-      const idx = state.recipes.findIndex(r => r.id === proposal.recipe.id);
-      if (idx < 0) return { ok: false, error: "Receita não encontrada para atualização." };
-      const next = [...state.recipes]; next[idx] = proposal.recipe;
-      return { ok: true, recipes: next, inventory: state.inventory, message: `Receita "${proposal.recipe.name}" atualizada.` };
-    }
-    if (proposal.kind === "ADD_INVENTORY") {
-      const existing = state.inventory.find(i => i.kind === proposal.after.kind && i.name.toLowerCase() === proposal.after.name.toLowerCase());
-      const nextInv = existing ? state.inventory.map(i => i.id === existing.id ? proposal.after : i) : [proposal.after, ...state.inventory];
-      return { ok: true, recipes: state.recipes, inventory: nextInv, message: `Inventário atualizado: ${proposal.after.name}.` };
-    }
-    if (proposal.kind === "SUGGEST_RECIPES") {
-      return { ok: true, recipes: state.recipes, inventory: state.inventory, message: "Sugestões de receitas geradas." };
-    }
-    if (proposal.kind === "RUN_BATCH_DIAGNOSTICS") {
-      return { ok: true, recipes: state.recipes, inventory: state.inventory, message: "Diagnósticos do lote executados." };
-    }
-    if (proposal.kind === "OPTIMIZE_RECIPE_COST") {
-      return { ok: true, recipes: state.recipes, inventory: state.inventory, message: "Otimização de custo concluída." };
-    }
-    return { ok: false, error: "Tipo de proposta desconhecido." };
+    return { ok: true, recipes, inventory, batches, profiles, timers, message: messageForProposal(proposal) };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Falha ao aplicar proposta." };
   }
 }
-
 export function extractJsonObject(text: string): Record<string, unknown> | null {
   const trimmed = (text ?? "").trim();
   if (!trimmed) return null;
@@ -1149,6 +1803,27 @@ export function shouldAllowCopilotMutation(
   const isUpdate = kind === "PROPOSE_UPDATE_RECIPE" || kind === "UPDATE_RECIPE";
   const isInventory = kind === "PROPOSE_ADD_INVENTORY" || kind === "ADD_INVENTORY";
   const isSetting = kind === "UPDATE_SETTING";
+  const isNewMutation =
+    kind === "PROPOSE_DUPLICATE_RECIPE" || kind === "DUPLICATE_RECIPE" ||
+    kind === "PROPOSE_DELETE_RECIPE" || kind === "DELETE_RECIPE" ||
+    kind === "PROPOSE_SCALE_RECIPE" || kind === "SCALE_RECIPE" ||
+    kind === "PROPOSE_CREATE_BATCH" || kind === "CREATE_BATCH" ||
+    kind === "PROPOSE_UPDATE_BATCH" || kind === "UPDATE_BATCH" ||
+    kind === "PROPOSE_COMPLETE_BATCH" || kind === "COMPLETE_BATCH" ||
+    kind === "PROPOSE_DELETE_BATCH" || kind === "DELETE_BATCH" ||
+    kind === "PROPOSE_UPDATE_INVENTORY" || kind === "UPDATE_INVENTORY" ||
+    kind === "PROPOSE_DEDUCT_INVENTORY" || kind === "DEDUCT_INVENTORY" ||
+    kind === "PROPOSE_DELETE_INVENTORY" || kind === "DELETE_INVENTORY" ||
+    kind === "PROPOSE_CREATE_PROFILE" || kind === "CREATE_PROFILE" ||
+    kind === "PROPOSE_UPDATE_PROFILE" || kind === "UPDATE_PROFILE" ||
+    kind === "PROPOSE_DELETE_PROFILE" || kind === "DELETE_PROFILE" ||
+    kind === "PROPOSE_CREATE_TIMER" || kind === "CREATE_TIMER" ||
+    kind === "PROPOSE_START_TIMER" || kind === "START_TIMER" ||
+    kind === "PROPOSE_PAUSE_TIMER" || kind === "PAUSE_TIMER" ||
+    kind === "PROPOSE_RESUME_TIMER" || kind === "RESUME_TIMER" ||
+    kind === "PROPOSE_RESET_TIMER" || kind === "RESET_TIMER" ||
+    kind === "PROPOSE_DELETE_TIMER" || kind === "DELETE_TIMER" ||
+    kind === "PROPOSE_NAVIGATE" || kind === "NAVIGATE";
 
   const text = normalizeIntentText(userText);
   if (!text) return false;
@@ -1157,7 +1832,7 @@ export function shouldAllowCopilotMutation(
   if (isSetting) {
     return /\b(configuracao|configuracoes|setting|settings|unidade|unidades|eficiencia|idioma|tema|moeda|formula)\b/.test(text);
   }
-  if (!isCreate && !isUpdate && !isInventory) return true;
+  if (!isCreate && !isUpdate && !isInventory && !isNewMutation) return true;
 
   // Negação explícita de ação (ex.: "não crie receita", "sem salvar")
   if (NEGATED_MUTATION_RE.test(text)) {
@@ -1168,6 +1843,9 @@ export function shouldAllowCopilotMutation(
   if (/^(cancelar|cancela|nao|deixa|esqueca|esquece|abortar)$/.test(text)) {
     return false;
   }
+
+  // Novas ações de mutação/exceção (duplicar, remover, criar lote, timers, perfis, navegação)
+  if (isNewMutation) return true;
 
   // Perguntas conceituais ("como fazer", "como criar", "o que posso fazer") não são comandos de mutação
   const isConceptualQuestion =

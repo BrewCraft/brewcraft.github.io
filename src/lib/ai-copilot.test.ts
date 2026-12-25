@@ -13,10 +13,28 @@ import {
   shouldAllowCopilotMutation,
   classifyCopilotIntent,
   prepareCopilotTurn,
-  type CopilotChatMessage,
+  proposeDuplicateRecipe,
+  proposeDeleteRecipe,
+  proposeScaleRecipe,
+  proposeCreateBatch,
+  proposeUpdateBatch,
+  proposeCompleteBatch,
+  proposeDeleteBatch,
+  proposeUpdateInventory,
+  proposeDeductInventory,
+  proposeDeleteInventory,
+  proposeCreateProfile,
+  proposeUpdateProfile,
+  proposeDeleteProfile,
+  proposeTimerAction,
+  proposeNavigate,
+  buildBrewCraftSystemPrompt,
+  type Proposal,
 } from "./ai-copilot";
 import { GeminiService } from "./gemini";
-import { defaultEquipment, type InventoryItem, type Recipe } from "./recipe-calc";
+import { NvidiaService } from "./nvidia";
+import { defaultEquipment, type Batch, type InventoryItem, type Recipe } from "./recipe-calc";
+import type { SyncedTimer } from "./timer-sync";
 import { defaultSettings } from "./settings-model";
 
 const recipe = (over: Partial<Recipe> = {}): Recipe => ({
@@ -360,5 +378,201 @@ describe("roteamento de intenção e consulta sob demanda do copiloto", () => {
     assert.equal(intent.kind, "unclear");
     assert.equal(intent.needsRecipes, false);
     assert.equal(intent.needsInventory, false);
+  });
+});
+
+describe("ações de mutação do copiloto (novas ações)", () => {
+  const batch = (over: Partial<Batch> = {}): Batch => ({
+    id: "b1", number: 1, name: "Lote de teste", recipeId: "r1", recipe: recipe(),
+    status: "planejamento", brewDate: "2026-01-01", measurements: [], notes: "",
+    inventoryDeducted: false, createdAt: "", ...over,
+  });
+  const timer = (over: Partial<SyncedTimer> = {}): SyncedTimer => ({
+    id: "t1", name: "Fermentação", durationMs: 3600000, startedAt: null, pausedAt: null,
+    accumulatedMs: 0, status: "idle", completedAt: null, updatedAt: new Date().toISOString(), ...over,
+  });
+
+  test("DUPLICATE_RECIPE duplica a receita e applyProposal adiciona a cópia", () => {
+    const p = proposeDuplicateRecipe({ id: "r1" }, [recipe()]);
+    if (!p.ok) throw new Error(p.error);
+    assert.equal(p.proposal.kind, "DUPLICATE_RECIPE");
+    assert.equal(p.proposal.after.name, "IPA Teste (cópia)");
+    const res = applyProposal(p.proposal, { recipes: [recipe()], inventory: [] });
+    if (!res.ok) throw new Error(res.error);
+    assert.equal(res.recipes.length, 2);
+    assert.equal(res.recipes[1].name, "IPA Teste (cópia)");
+  });
+
+  test("DELETE_RECIPE remove a receita (destrutiva)", () => {
+    const p = proposeDeleteRecipe({ id: "r1" }, [recipe()]);
+    if (!p.ok) throw new Error(p.error);
+    assert.equal(p.proposal.kind, "DELETE_RECIPE");
+    assert.equal(p.proposal.destructive, true);
+    const res = applyProposal(p.proposal, { recipes: [recipe()], inventory: [] });
+    if (!res.ok) throw new Error(res.error);
+    assert.equal(res.recipes.length, 0);
+  });
+
+  test("SCALE_RECIPE escala quantidades por fator", () => {
+    const p = proposeScaleRecipe({ id: "r1", factor: 2 }, [recipe()]);
+    if (!p.ok) throw new Error(p.error);
+    assert.equal(p.proposal.kind, "SCALE_RECIPE");
+    assert.equal(p.proposal.after.fermentables[0].kg, 10);
+    assert.equal(p.proposal.after.hops[0].grams, 80);
+    const res = applyProposal(p.proposal, { recipes: [recipe()], inventory: [] });
+    if (!res.ok) throw new Error(res.error);
+    assert.equal(res.recipes[0].fermentables[0].kg, 10);
+  });
+
+  test("CREATE_BATCH a partir de receita", () => {
+    const p = proposeCreateBatch({ recipeId: "r1", name: "Lote novo" }, { recipes: [recipe()] });
+    if (!p.ok) throw new Error(p.error);
+    assert.equal(p.proposal.kind, "CREATE_BATCH");
+    assert.equal(p.proposal.batch.recipeId, "r1");
+    assert.equal(p.proposal.batch.name, "Lote novo");
+    const res = applyProposal(p.proposal, { recipes: [recipe()], inventory: [] });
+    if (!res.ok) throw new Error(res.error);
+    assert.equal(res.batches?.length, 1);
+  });
+
+  test("UPDATE_BATCH altera status e applyProposal atualiza o lote", () => {
+    const b = batch();
+    const p = proposeUpdateBatch({ batchId: "b1", patch: { status: "brassagem", notes: "notas" } }, [b]);
+    if (!p.ok) throw new Error(p.error);
+    assert.equal(p.proposal.kind, "UPDATE_BATCH");
+    const res = applyProposal(p.proposal, { recipes: [], inventory: [], batches: [b] });
+    if (!res.ok) throw new Error(res.error);
+    assert.equal(res.batches?.[0].status, "brassagem");
+    assert.equal(res.batches?.[0].notes, "notas");
+  });
+
+  test("COMPLETE_BATCH marca o lote como concluído", () => {
+    const p = proposeCompleteBatch({ batchId: "b1" }, [batch()]);
+    if (!p.ok) throw new Error(p.error);
+    assert.equal(p.proposal.kind, "COMPLETE_BATCH");
+    const res = applyProposal(p.proposal, { recipes: [], inventory: [], batches: [batch()] });
+    if (!res.ok) throw new Error(res.error);
+    assert.equal(res.batches?.[0].status, "concluido");
+  });
+
+  test("DELETE_BATCH remove the lote (destrutiva)", () => {
+    const p = proposeDeleteBatch({ batchId: "b1" }, [batch()]);
+    if (!p.ok) throw new Error(p.error);
+    assert.equal(p.proposal.kind, "DELETE_BATCH");
+    assert.equal(p.proposal.destructive, true);
+    const res = applyProposal(p.proposal, { recipes: [], inventory: [], batches: [batch()] });
+    if (!res.ok) throw new Error(res.error);
+    assert.equal(res.batches?.length, 0);
+  });
+
+  test("UPDATE_INVENTORY atualiza o item", () => {
+    const p = proposeUpdateInventory({ itemId: "i1", patch: { amount: 5 } }, inv());
+    if (!p.ok) throw new Error(p.error);
+    assert.equal(p.proposal.kind, "UPDATE_INVENTORY");
+    const res = applyProposal(p.proposal, { recipes: [], inventory: inv() });
+    if (!res.ok) throw new Error(res.error);
+    assert.equal(res.inventory[0].amount, 5);
+  });
+
+  test("DEDUCT_INVENTORY deduz quantidade e falha se insuficiente", () => {
+    const p = proposeDeductInventory({ itemId: "i1", amount: 4 }, inv());
+    if (!p.ok) throw new Error(p.error);
+    assert.equal(p.proposal.kind, "DEDUCT_INVENTORY");
+    const res = applyProposal(p.proposal, { recipes: [], inventory: inv() });
+    if (!res.ok) throw new Error(res.error);
+    assert.equal(res.inventory[0].amount, 6);
+    const fail = proposeDeductInventory({ itemId: "i1", amount: 999 }, inv());
+    assert.ok(!fail.ok);
+  });
+
+  test("DELETE_INVENTORY remove o item (destrutiva)", () => {
+    const p = proposeDeleteInventory({ itemId: "i1" }, inv());
+    if (!p.ok) throw new Error(p.error);
+    assert.equal(p.proposal.kind, "DELETE_INVENTORY");
+    assert.equal(p.proposal.destructive, true);
+    const res = applyProposal(p.proposal, { recipes: [], inventory: inv() });
+    if (!res.ok) throw new Error(res.error);
+    assert.equal(res.inventory.length, 1);
+  });
+
+  test("perfis: criar, atualizar e excluir", () => {
+    const slugKey = "brewfather-profiles-equipamento";
+    const store: Record<string, string> = {
+      [slugKey]: JSON.stringify([{ id: "p1", name: "Casa", values: { "1": "2" } }]),
+    };
+    (globalThis as Record<string, unknown>).localStorage = {
+      getItem: (k: string) => (store[k] ?? null),
+      setItem: (k: string, v: string) => { store[k] = v; },
+      removeItem: (k: string) => { delete store[k]; },
+    };
+    const c = proposeCreateProfile({ slug: "equipamento", name: "Outro", values: {} });
+    if (!c.ok) throw new Error(c.error);
+    assert.equal(c.proposal.kind, "CREATE_PROFILE");
+    const u = proposeUpdateProfile({ slug: "equipamento", profileId: "p1", profile: { name: "Casa Pro" } });
+    if (!u.ok) throw new Error(u.error);
+    assert.equal(u.proposal.kind, "UPDATE_PROFILE");
+    assert.equal(u.proposal.profile.name, "Casa Pro");
+    const d = proposeDeleteProfile({ slug: "equipamento", profileId: "p1" });
+    if (!d.ok) throw new Error(d.error);
+    assert.equal(d.proposal.kind, "DELETE_PROFILE");
+    assert.equal(d.proposal.destructive, true);
+    const badRoute = proposeNavigate({ route: "/rota-inexistente" });
+    assert.ok(!badRoute.ok);
+    const goodRoute = proposeNavigate({ route: "/recipes" });
+    if (!goodRoute.ok) throw new Error(goodRoute.error);
+    assert.equal(goodRoute.proposal.kind, "NAVIGATE");
+  });
+
+  test("timers: criar, iniciar, pausar, retomar, resetar e excluir", () => {
+    const base = timer();
+    const started = proposeTimerAction({ action: "START_TIMER", timerId: "t1" }, { timers: [base] });
+    if (!started.ok) throw new Error(started.error);
+    if (started.proposal.kind !== "START_TIMER") throw new Error("expected START_TIMER");
+    const running = (started.proposal as { timer: SyncedTimer }).timer;
+    const paused = proposeTimerAction({ action: "PAUSE_TIMER", timerId: "t1" }, { timers: [running] });
+    if (!paused.ok) throw new Error(paused.error);
+    if (paused.proposal.kind !== "PAUSE_TIMER") throw new Error("expected PAUSE_TIMER");
+    const pausedTimer = (paused.proposal as { timer: SyncedTimer }).timer;
+    const resumed = proposeTimerAction({ action: "RESUME_TIMER", timerId: "t1" }, { timers: [pausedTimer] });
+    if (!resumed.ok) throw new Error(resumed.error);
+    if (resumed.proposal.kind !== "RESUME_TIMER") throw new Error("expected RESUME_TIMER");
+    const reset = proposeTimerAction({ action: "RESET_TIMER", timerId: "t1" }, { timers: [(resumed.proposal as { timer: SyncedTimer }).timer] });
+    if (!reset.ok) throw new Error(reset.error);
+    if (reset.proposal.kind !== "RESET_TIMER") throw new Error("expected RESET_TIMER");
+    const create = proposeTimerAction({ action: "CREATE_TIMER", name: "Fervura", durationMs: 60000 });
+    if (!create.ok) throw new Error(create.error);
+    if (create.proposal.kind !== "CREATE_TIMER") throw new Error("expected CREATE_TIMER");
+    const del = proposeTimerAction({ action: "DELETE_TIMER", timerId: "t1" }, { timers: [base] });
+    if (!del.ok) throw new Error(del.error);
+    if (del.proposal.kind !== "DELETE_TIMER") throw new Error("expected DELETE_TIMER");
+    assert.equal((del.proposal as { destructive?: boolean }).destructive, true);
+  });
+});
+
+describe("system prompt do BrewCraft", () => {
+  test("buildBrewCraftSystemPrompt define identidade e capacidades", () => {
+    const prompt = buildBrewCraftSystemPrompt();
+    assert.ok(prompt.includes("Assistente IA do BrewCraft"));
+    assert.ok(prompt.includes("30 calculadoras"));
+    assert.ok(prompt.includes("confirmação explícita"));
+    assert.ok(prompt.includes("contexto local do BrewCraft"));
+  });
+
+  test("Gemini envia o system prompt do BrewCraft (systemInstruction)", () => {
+    const service = new GeminiService("fake-key");
+    const internal = service as unknown as { getRequestConfig: (signal?: unknown) => { systemInstruction?: string } };
+    const config = internal.getRequestConfig();
+    assert.ok(config.systemInstruction?.includes("Assistente IA do BrewCraft"));
+  });
+
+  test("NVIDIA NIM inclui o system prompt como primeira mensagem", () => {
+    const service = new NvidiaService("fake-key", "modelo-teste");
+    const internal = service as unknown as { buildMessages: (messages: Array<{ role: string; content: string }>) => Array<{ role: string; content: string }> };
+    const messages = internal.buildMessages([{ role: "user", content: "oi" }]);
+    assert.equal(messages[0].role, "system");
+    assert.ok(messages[0].content.includes("Assistente IA do BrewCraft"));
+    const withSystem = internal.buildMessages([{ role: "system", content: "x" }, { role: "user", content: "oi" }]);
+    assert.equal(withSystem.length, 2);
+    assert.equal(withSystem[0].content, "x");
   });
 });

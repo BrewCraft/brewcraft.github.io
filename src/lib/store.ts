@@ -169,6 +169,9 @@ export interface SavedProfile { id: string; name: string; descricao?: string; va
 export function readProfiles(slug: "equipamento" | "mostura" | "fermentacao" | "agua" | "estilos"): SavedProfile[] {
   try { return JSON.parse(localStorage.getItem(`brewfather-profiles-${slug}`) || "[]"); } catch { return []; }
 }
+export function writeProfiles(slug: "equipamento" | "mostura" | "fermentacao" | "agua" | "estilos", profiles: SavedProfile[]) {
+  try { localStorage.setItem(`brewfather-profiles-${slug}`, JSON.stringify(profiles)); } catch { /* armazenamento indisponível */ }
+}
 
 export const fmt = (v: number, d = 1, locale = getLocale(readSettings())) => Number(v).toLocaleString(locale, { minimumFractionDigits: d, maximumFractionDigits: d });
 export const money = (v: number, locale = getLocale(readSettings())) => new Intl.NumberFormat(locale, { style: "currency", currency: "BRL" }).format(v);
