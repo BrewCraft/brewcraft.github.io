@@ -1554,7 +1554,7 @@ export default function AiAssistant() {
                     </div>
                   );
                 })}
-                 {isLoading && (
+                 {isLoading && !(messages.length > 0 && messages[messages.length - 1]?.role === "model" && (messages[messages.length - 1] as Message).content === "") && (
                    <div className="flex justify-start">
                      <div className="flex gap-3 max-w-[85%]">
                        <div className="mt-1 p-2 rounded-full bg-muted h-fit">
