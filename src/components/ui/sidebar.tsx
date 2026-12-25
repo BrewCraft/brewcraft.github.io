@@ -56,9 +56,12 @@ const SidebarProvider = React.forwardRef<
   }, [isMobile, setOpen, setOpenMobile]);
 
   const togglePin = React.useCallback(() => {
-    setIsPinned((pinned) => !pinned);
-    if (!isPinned) {
-      setOpen(true);
+    const next = !isPinned;
+    setIsPinned(next);
+    setOpen(next);
+    if (!next) {
+      setIsHovering(false);
+      setIsHoveringEdge(false);
     }
   }, [isPinned, setOpen]);
 
@@ -231,7 +234,15 @@ Sidebar.displayName = "Sidebar";
 
 const SidebarTrigger = React.forwardRef<React.ElementRef<typeof Button>, React.ComponentProps<typeof Button>>(
   ({ className, onClick, ...props }, ref) => {
-    const { isMobile, toggleSidebar } = useSidebar();
+    const { isMobile, state, isPinned, setOpen, toggleSidebar, togglePin } = useSidebar();
+    const isExpanded = state === "expanded";
+    const label = isMobile
+      ? "Abrir menu"
+      : isPinned
+        ? "Desafixar menu"
+        : isExpanded
+          ? "Fixar menu"
+          : "Abrir menu";
 
     return (
       <Button
@@ -239,15 +250,30 @@ const SidebarTrigger = React.forwardRef<React.ElementRef<typeof Button>, React.C
         data-sidebar="trigger"
         variant="ghost"
         size="icon"
-        className={cn("h-7 w-7", className)}
+        aria-label={label}
+        aria-pressed={!isMobile && isExpanded ? isPinned : undefined}
+        title={label}
+        className={cn(
+          "h-7 w-7",
+          !isMobile && isPinned && "text-primary bg-primary/10 hover:bg-primary/20 hover:text-primary",
+          className,
+        )}
         onClick={(event) => {
           onClick?.(event);
-          toggleSidebar();
+          if (isMobile) {
+            toggleSidebar();
+            return;
+          }
+          if (!isExpanded) {
+            setOpen(true);
+            return;
+          }
+          togglePin();
         }}
         {...props}
       >
-        {isMobile ? <Menu /> : <PanelLeft />}
-        <span className="sr-only">Toggle Sidebar</span>
+        {isMobile ? <Menu /> : isPinned ? <PinOff /> : isExpanded ? <Pin /> : <PanelLeft />}
+        <span className="sr-only">{label}</span>
       </Button>
     );
   },
