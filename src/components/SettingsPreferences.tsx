@@ -5,7 +5,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Globe, Palette, Calculator, SlidersHorizontal, Ruler, Calendar, Beaker, Save, Package, Thermometer, FlaskConical, Brain, Key, Sparkles, Loader2, CheckCircle, AlertCircle } from "lucide-react";
+import { Globe, Palette, Calculator, SlidersHorizontal, Ruler, Calendar, Beaker, Save, Package, Thermometer, FlaskConical, Brain, Key, Sparkles, Loader2, CheckCircle, AlertCircle, Mic, Volume2 } from "lucide-react";
 import { useSettings } from "@/lib/settings";
 import { measurementOptions, type AppSettings, type AiProvider } from "@/lib/settings-model";
 import { NVIDIA_MODEL_LABELS, NVIDIA_KNOWN_MODELS, DEFAULT_NVIDIA_MODEL, NVIDIA_PROXY_AVAILABLE, NVIDIA_UNAVAILABLE_MESSAGE } from "@/lib/nvidia";
@@ -77,6 +77,8 @@ export default function SettingsPreferences() {
           <Row label={t("Estoque", "Inventory")} icon={Package}>{toggle("inventory", t("Estoque", "Inventory"))}</Row>
           <Row label={t("Permitir estoque negativo", "Allow negative inventory")} description={t("O valor do estoque pode ser negativo.", "Inventory can go below zero.")} icon={Package}>{toggle("negativeStock", t("Permitir estoque negativo", "Allow negative inventory"))}</Row>
           <Row label={t("Informação Nutricional", "Nutrition info")} icon={FlaskConical}>{toggle("nutrition", t("Informação Nutricional", "Nutrition info"))}</Row>
+          <Row label={t("Ativação por voz \"Ei BrewCraft\"", "Voice activation \"Ei BrewCraft\"")} description={t("Escuta comandos falados em português.", "Listens to spoken commands in Portuguese.")} icon={Mic}>{toggle("wakeWordEnabled", t("Ativação por voz \"Ei BrewCraft\"", "Voice activation \"Ei BrewCraft\""))}</Row>
+          <Row label={t("Resposta por voz", "Voice reply")} description={t("Fala respostas do Assistente IA usando síntese de voz (pt-BR).", "Speaks AI responses using speech synthesis (pt-BR).")} icon={Volume2}>{toggle("voiceReplyEnabled", t("Resposta por voz", "Voice reply"))}</Row>
         </Section>
         <Section title={t("Configurador de Receitas", "Recipe Builder")}>
           <Row label={t("Salvar Receitas Automaticamente", "Auto-save recipes")} icon={Save}>{toggle("autoSave", t("Salvar Receitas Automaticamente", "Auto-save recipes"))}</Row>

@@ -38,6 +38,8 @@ export interface AppSettings {
   nvidiaApiKey: string;
   nvidiaModel: string;
   aiProvider: AiProvider;
+  wakeWordEnabled: boolean;
+  voiceReplyEnabled: boolean;
   apiJwtToken?: string;
   // Sincronização segura
   syncPasswordHash?: string; // Hash da senha de sincronização (para verificação local)
@@ -57,6 +59,8 @@ export const defaultSettings: AppSettings = {
   nvidiaApiKey: "",
   nvidiaModel: "nvidia/nemotron-3.5-lightning-30b-a3b",
   aiProvider: "gemini",
+  wakeWordEnabled: false,
+  voiceReplyEnabled: false,
 };
 export const measurementOptions = [
   { id: "preBoilSg", label: "Densidade pré-fervura", unit: "SG" },

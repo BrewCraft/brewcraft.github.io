@@ -299,6 +299,26 @@ export default function BatchDetailPage() {
     [sorted, locale],
   );
 
+  // Track dirty state for batch edits (in-flight measurement edits)
+  const [isEditingMeasurement, setIsEditingMeasurement] = useState(false);
+
+  useEffect(() => {
+    const unsubscribe = subscribe((hasDirty) => {
+      // Global dirty state managed by batch page
+    });
+
+    // Track dirty state when editing a measurement
+    if (b) {
+      if (isEditingMeasurement) {
+        setDirty("batch", b.id, `Lote #${b.number} · ${b.name || "editando medição"}`);
+      } else {
+        clearDirty("batch", b.id);
+      }
+    }
+
+    return unsubscribe;
+  }, [isEditingMeasurement, b?.id, b?.name, b]);
+
   if (!b) {
     return (
       <div className="py-12 text-center">
@@ -417,24 +437,6 @@ export default function BatchDetailPage() {
     setIsEditingMeasurement(false);
     setM({ date: toLocalDateTimeInput(), sg: "", tempC: "", note: "" });
   };
-
-  // Track dirty state for batch edits (in-flight measurement edits)
-  const [isEditingMeasurement, setIsEditingMeasurement] = useState(false);
-
-  useEffect(() => {
-    const unsubscribe = subscribe((hasDirty) => {
-      // Global dirty state managed by batch page
-    });
-
-    // Track dirty state when editing a measurement
-    if (isEditingMeasurement) {
-      setDirty("batch", b.id, `Lote #${b.number} · ${b.name || "editando medição"}`);
-    } else {
-      clearDirty("batch", b.id);
-    }
-
-    return unsubscribe;
-  }, [isEditingMeasurement, b.id, b.name]);
 
   const abv = batchAbv(b, settings);
   const attenuation = batchAttenuation(b, settings);

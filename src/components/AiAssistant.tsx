@@ -44,6 +44,8 @@ import { useGeminiLive } from "@/hooks/use-gemini-live";
 import { prepareCopilotTurn, proposeRecipeCreate, proposeRecipeUpdate, proposeInventoryAdd, applyProposal, executeCalculator, extractJsonObject, shouldAllowCopilotMutation, proposeDuplicateRecipe, proposeDeleteRecipe, proposeScaleRecipe, proposeCreateBatch, proposeUpdateBatch, proposeCompleteBatch, proposeDeleteBatch, proposeUpdateInventory, proposeDeductInventory, proposeDeleteInventory, proposeCreateProfile, proposeUpdateProfile, proposeDeleteProfile, proposeTimerAction, proposeNavigate, type Proposal } from "@/lib/ai-copilot";
 import { MarkdownContent } from "@/components/MarkdownContent";
 import { readSettings, saveSettings, useSettings } from "@/lib/settings";
+import { useWakeWord } from "@/hooks/useWakeWord";
+import { speakText } from "@/lib/wake-word";
 import {
   Tooltip,
   TooltipContent,
@@ -505,11 +507,12 @@ const KeyManagementButton: React.FC<{
             variant="outline"
             size="sm"
             onClick={onChangeKey}
-            className="gap-2 transition-all hover:shadow-lg hover:shadow-primary/10"
-            aria-label={`Gerenciar chave da API ${providerLabel}`}
+            className="gap-2 transition-all hover:shadow-lg hover:shadow-primary/10 h-9 whitespace-nowrap shrink-0"
+            aria-label={provider === "nvidia" ? "Chave API NVIDIA" : `Gerenciar chave da API ${providerLabel}`}
+            title={provider === "nvidia" ? "Chave API NVIDIA" : `Gerenciar chave da API ${providerLabel}`}
           >
-            <Key className="w-4 h-4" />
-            <span>Chave API {providerLabel}</span>
+            <Key className="w-4 h-4 shrink-0" />
+            <span className="whitespace-nowrap">{provider === "nvidia" ? "API Key" : `Chave API ${providerLabel}`}</span>
           </Button>
         </TooltipTrigger>
         <TooltipContent side="bottom" align="center">
@@ -555,6 +558,20 @@ export default function AiAssistant() {
   const [recipes, setRecipes] = useRecipes();
   const [inventory, setInventory] = useInventory();
   const [settings, saveSettingsHook] = useSettings();
+  const wakeWord = useWakeWord((command) => {
+    void handleSend(undefined, command);
+  });
+  const voiceReplyEnabled = settings.voiceReplyEnabled === true;
+  useEffect(() => {
+    if (!voiceReplyEnabled) return;
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const m = messages[i];
+      if (m?.role === "model" && (m.content ?? "").trim()) {
+        speakText(m.content);
+        break;
+      }
+    }
+  }, [messages, voiceReplyEnabled]);
 
   const aiProvider = settings.aiProvider || "gemini";
   const apiKey = aiProvider === "gemini"
@@ -784,7 +801,7 @@ export default function AiAssistant() {
     setShowKeyTutorial(true);
   }, []);
 
-  const handleSend = async (event?: React.FormEvent<HTMLFormElement>) => {
+  const handleSend = async (event?: React.FormEvent<HTMLFormElement>, overrideText?: string) => {
     event?.preventDefault();
 
     if (aiProvider === "nvidia" && !NVIDIA_PROXY_AVAILABLE) {
@@ -808,7 +825,8 @@ export default function AiAssistant() {
       return;
     }
 
-    if (!input.trim() && !selectedImage) return;
+    const currentText = (overrideText ?? input).trim();
+    if (!currentText && !selectedImage) return;
 
     // NVIDIA não suporta imagens - bloquear envio
     if (selectedImage && aiProvider === "nvidia") {
@@ -834,7 +852,6 @@ export default function AiAssistant() {
     }
     sendLockRef.current = true;
 
-    const currentText = input.trim();
     // NVIDIA não suporta imagens - não incluir no payload
     const currentImage = aiProvider === "nvidia" ? undefined : (selectedImage || undefined);
     const userMessage: Message = {
@@ -1261,7 +1278,7 @@ export default function AiAssistant() {
       };
       if (kind === "PROPOSE_NAVIGATE" || kind === "NAVIGATE") {
         const nav = proposeNavigate(payload);
-        if (!nav.ok) { setProposalError(nav.error); return { displayMessage: `⚠️ ${nav.error}` }; }
+        if (nav.ok === false) { setProposalError(nav.error); return { displayMessage: `⚠️ ${nav.error}` }; }
         navigate(nav.proposal.path);
         return { displayMessage: `Navegando para ${nav.proposal.path}.` };
       }
@@ -1306,7 +1323,11 @@ export default function AiAssistant() {
     if (result.inventory) setInventory(result.inventory);
     if (result.batches) write("batches", result.batches);
     if (result.profiles) {
-      for (const [slug, list] of Object.entries(result.profiles)) writeProfiles(slug, list);
+      for (const [slug, list] of Object.entries(result.profiles)) {
+        if (slug === "equipamento" || slug === "mostura" || slug === "fermentacao" || slug === "agua" || slug === "estilos") {
+          writeProfiles(slug, list);
+        }
+      }
     }
     if (result.timers) saveTimers(result.timers);
     const msg: Message = { role: "model", content: `✅ ${result.message} (aplicado após sua confirmação).` };
@@ -1377,7 +1398,7 @@ export default function AiAssistant() {
         .animate-fade-in { animation: fade-in 0.3s ease-out; }
       `}</style>
 
-      <div className="mb-4 flex w-full flex-col flex-wrap items-start justify-between gap-4 md:flex-row md:items-center">
+      <div className="mb-4 flex w-full flex-col flex-wrap items-start justify-between gap-4 md:flex-row md:items-end">
         <div className="flex w-full flex-row flex-wrap items-center gap-3 md:w-auto">
           <img src={geminiLogo} alt="Assistente IA" className="w-16 h-16 object-contain" />
           <div>
@@ -1416,7 +1437,7 @@ export default function AiAssistant() {
             </div>
           </div>
         </div>
-        <div className="flex w-full flex-row flex-wrap gap-2 md:w-auto">
+        <div className="flex w-full flex-row flex-wrap gap-2 md:w-auto md:flex-nowrap">
           {(aiProvider === "gemini" || NVIDIA_PROXY_AVAILABLE) && <ModelSelector
             model={selectedModel}
             onChange={(m) => saveSettingsHook(aiProvider === "gemini" ? { geminiModel: m } : { nvidiaModel: m })}
@@ -1432,14 +1453,20 @@ export default function AiAssistant() {
               showKeySetup={showKeyTutorial}
             />
           )}
-          <Button variant="outline" size="sm" onClick={() => setIsHistoryOpen((prev) => !prev)}>
+          <Button variant="outline" size="sm" className="h-9 whitespace-nowrap" onClick={wakeWord.toggleEnabled} aria-pressed={wakeWord.enabled}>
+            {wakeWord.listening ? "Ouvindo: Ei BrewCraft" : "Escuta por voz: Ei BrewCraft"}
+          </Button>
+          {wakeWord.listening && (
+            <span className="text-xs text-muted-foreground">Ouvindo BrewCraft...</span>
+          )}
+          <Button variant="outline" size="sm" className="h-9 whitespace-nowrap" onClick={() => setIsHistoryOpen((prev) => !prev)}>
             Histórico
           </Button>
-          <Button variant="outline" size="sm" onClick={clearConversation}>
+          <Button variant="outline" size="sm" className="h-9 whitespace-nowrap" onClick={clearConversation}>
             <Trash2 className="w-4 h-4 mr-2" />
             Limpar
           </Button>
-          <Button variant="outline" size="sm" onClick={() => {
+          <Button variant="outline" size="sm" className="h-9 whitespace-nowrap" onClick={() => {
             setMessages([]);
             setActiveChatId(null);
             setPendingProposal(null);
