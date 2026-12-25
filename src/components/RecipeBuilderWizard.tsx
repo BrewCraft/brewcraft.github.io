@@ -46,7 +46,9 @@ import {
   optimizeSalts,
 } from "@/lib/recipe-calc";
 import { optimizeRecipe, type OptimizerInput } from "@/lib/brewing-tools";
-import { useRecipes, useInventory, useSettings, readProfiles, uid, allStyles, fmt, money, profileNumber as pn } from "@/lib/store";
+import { useRecipes, useInventory, readProfiles, uid, allStyles, fmt, money, profileNumber as pn } from "@/lib/store";
+import { useSettings } from "@/lib/settings";
+import { useToast } from "@/hooks/use-toast";
 import { readSettings, type AppSettings } from "@/lib/settings";
 import { setNavigationGuard } from "@/lib/navigation-guard";
 
@@ -131,6 +133,7 @@ export function RecipeBuilderWizard({ initialRecipe, onClose, onSave }: { initia
   const [recipes, saveRecipes] = useRecipes();
   const [inventory] = useInventory();
   const [settings] = useSettings();
+  const { toast } = useToast();
   const [currentStep, setCurrentStep] = useState<WizardStep>(1);
   const [wizardState, setWizardState] = useState<WizardState>(() => {
     if (initialRecipe) {
@@ -406,7 +409,7 @@ export function RecipeBuilderWizard({ initialRecipe, onClose, onSave }: { initia
         .map(i => i.name);
 
       if (availableFermentables.length === 0) {
-        toast.error("Nenhum fermentável disponível no inventário");
+        toast({ description: "Nenhum fermentável disponível no inventário" });
         return;
       }
 
@@ -429,9 +432,9 @@ export function RecipeBuilderWizard({ initialRecipe, onClose, onSave }: { initia
 
       setOptimizerResult(opt);
       setShowOptimizerDialog(true);
-      toast.success("Sugestão gerada a partir do inventário!");
+      toast({ description: "Sugestão gerada a partir do inventário!" });
     } catch (error) {
-      toast.error("Erro ao gerar sugestão do inventário");
+      toast({ description: "Erro ao gerar sugestão do inventário" });
     } finally {
       setOptimizerLoading(false);
     }
@@ -466,7 +469,7 @@ export function RecipeBuilderWizard({ initialRecipe, onClose, onSave }: { initia
       }] : wizardState.yeasts,
     });
     setShowOptimizerDialog(false);
-    toast.success("Sugestão aplicada à receita");
+    toast({ description: "Sugestão aplicada à receita" });
   }, [wizardState.yeasts, set]);
 
   const optimizeCosts = useCallback(() => {
@@ -493,7 +496,7 @@ export function RecipeBuilderWizard({ initialRecipe, onClose, onSave }: { initia
     try {
       const parsed = JSON.parse(importJson);
       if (!parsed.fermentables || !parsed.hops || !parsed.yeasts) {
-        toast.error("JSON inválido: estrutura de receita incompleta");
+        toast({ description: "JSON inválido: estrutura de receita incompleta" });
         return;
       }
       set({
@@ -546,9 +549,9 @@ export function RecipeBuilderWizard({ initialRecipe, onClose, onSave }: { initia
       });
       setShowImportDialog(false);
       setImportJson("");
-      toast.success("Receita importada com sucesso");
+      toast({ description: "Receita importada com sucesso" });
     } catch (error) {
-      toast.error("Erro ao importar: JSON inválido");
+      toast({ description: "Erro ao importar: JSON inválido" });
     }
   }, [importJson, set]);
 
@@ -573,15 +576,15 @@ export function RecipeBuilderWizard({ initialRecipe, onClose, onSave }: { initia
 
   const handleSave = useCallback(() => {
     if (!wizardState.name.trim()) {
-      toast.error("Dê um nome à receita");
+      toast({ description: "Dê um nome à receita" });
       return;
     }
     if (wizardState.fermentables.length === 0) {
-      toast.error("Adicione pelo menos um fermentável");
+      toast({ description: "Adicione pelo menos um fermentável" });
       return;
     }
     if (wizardState.yeasts.length === 0) {
-      toast.error("Selecione pelo menos uma levedura");
+      toast({ description: "Selecione pelo menos uma levedura" });
       return;
     }
 
@@ -622,7 +625,7 @@ export function RecipeBuilderWizard({ initialRecipe, onClose, onSave }: { initia
     if (onSave) {
       onSave(recipe);
     } else {
-      toast.success("Receita salva");
+      toast({ description: "Receita salva" });
       if (onClose) onClose();
     }
   }, [wizardState, recipes, saveRecipes, initialRecipe, onSave, onClose]);
@@ -1651,6 +1654,7 @@ function ImportDialog({ open, onClose, onImport, importJson, setImportJson }: { 
 }
 
 function ExportDialog({ open, onClose, exportJson }: { open: boolean; onClose: () => void; exportJson: string }) {
+  const { toast } = useToast();
   return (
     <Dialog open={open} onOpenChange={onClose}>
       <DialogContent className="max-w-2xl max-h-[80vh]">
@@ -1661,7 +1665,7 @@ function ExportDialog({ open, onClose, exportJson }: { open: boolean; onClose: (
         <Textarea value={exportJson} readOnly className="font-mono text-sm min-h-[300px] mb-4" />
         <div className="flex justify-end gap-2">
           <Button variant="outline" onClick={onClose}>Fechar</Button>
-          <Button onClick={() => { navigator.clipboard.writeText(exportJson); toast.success("Copiado para a área de transferência"); }}><Copy className="h-4 w-4 mr-2" />Copiar</Button>
+          <Button onClick={() => { navigator.clipboard.writeText(exportJson); toast({ description: "Copiado para a área de transferência" }); }}><Copy className="h-4 w-4 mr-2" />Copiar</Button>
         </div>
       </DialogContent>
     </Dialog>

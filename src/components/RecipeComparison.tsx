@@ -107,8 +107,8 @@ function StatsComparisonTable({ diff, baseStats, compareStats }: { diff: RecipeD
       <TableHeader>
         <TableRow>
           <TableHead>Estatística</TableHead>
-          <TableHead className="text-right">{base.name || "Base"}</TableHead>
-          <TableHead className="text-right">{compare.name || "Comparação"}</TableHead>
+          <TableHead className="text-right">Base</TableHead>
+          <TableHead className="text-right">Comparação</TableHead>
           <TableHead className="text-center">Delta</TableHead>
         </TableRow>
       </TableHeader>

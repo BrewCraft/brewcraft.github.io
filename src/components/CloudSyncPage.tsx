@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -46,6 +46,16 @@ import { restoreBackup } from "@/lib/backup";
 import { runWithoutCloudPush } from "@/lib/sync-signal";
 
 const PROVIDERS: CloudProvider[] = supportedCloudProviders;
+
+function Section({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
+  return (
+    <section className="overflow-hidden rounded-md border border-border">
+      <h2 className="border-b border-border bg-muted px-4 py-3 text-sm font-semibold">{title}</h2>
+      {description ? <p className="px-4 pt-3 text-xs text-muted-foreground">{description}</p> : null}
+      <div className="divide-y divide-border px-4">{children}</div>
+    </section>
+  );
+}
 
 export default function CloudSyncPage() {
   const liveSync = useCloudSyncStatus();

@@ -23,7 +23,7 @@ import { format, addDays, parseISO, isBefore, isAfter, startOfDay } from "date-f
 import { ptBR } from "date-fns/locale";
 import {
   Copy, Eye, Edit2, Trash2, MessageSquare, X, Filter, Calendar as CalendarIcon,
-  Lock, Unlock, Share2, ExternalLink, Download, QrCode,
+  Lock, Unlock, Share2, ExternalLink, Download, QrCode, Globe,
   ChevronDown, ChevronUp, MoreVertical, Plus, Loader2,
   AlertCircle, CheckCircle, Clock, User, FileText, Beaker,
   Search,

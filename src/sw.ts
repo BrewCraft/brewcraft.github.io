@@ -1,3 +1,4 @@
+/// <reference lib="webworker" />
 // Additional Service Worker code for generateSW strategy
 // Core caching is configured in vite.config.ts workbox section
 // This file is injected into the generated SW
