@@ -81,6 +81,65 @@ const SidebarProvider = React.forwardRef<
 
   const state = effectiveOpen ? "expanded" : "collapsed";
 
+  // Auto-collapse desktop sidebar when expanded and not pinned
+  React.useEffect(() => {
+    if (isMobile || !effectiveOpen || isPinned) return;
+
+    let closeTimer: number | null = null;
+    const clearCloseTimer = () => {
+      if (closeTimer !== null) {
+        window.clearTimeout(closeTimer);
+        closeTimer = null;
+      }
+    };
+    const collapseNow = () => {
+      clearCloseTimer();
+      setOpen(false);
+      setIsHovering(false);
+      setIsHoveringEdge(false);
+    };
+    const scheduleCollapse = () => {
+      if (closeTimer !== null) return;
+      closeTimer = window.setTimeout(collapseNow, 300);
+    };
+    const isInsideInteractiveArea = (target: EventTarget | null) => {
+      if (!(target instanceof Element)) return false;
+      return Boolean(
+        target.closest('[data-sidebar="sidebar"]') ||
+        target.closest('[data-sidebar="trigger"]') ||
+        target.closest('[data-sidebar="pin"]') ||
+        target.closest('[data-sidebar="rail"]'),
+      );
+    };
+
+    const handlePointerDown = (event: PointerEvent) => {
+      if (!isInsideInteractiveArea(event.target)) {
+        collapseNow();
+      }
+    };
+    const handleMouseMove = (event: MouseEvent) => {
+      if (isInsideInteractiveArea(event.target) || event.clientX <= HOVER_EDGE_WIDTH) {
+        clearCloseTimer();
+      } else {
+        scheduleCollapse();
+      }
+    };
+    const handleMouseLeave = () => {
+      scheduleCollapse();
+    };
+
+    document.addEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("mousemove", handleMouseMove);
+    document.documentElement.addEventListener("mouseleave", handleMouseLeave);
+
+    return () => {
+      clearCloseTimer();
+      document.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("mousemove", handleMouseMove);
+      document.documentElement.removeEventListener("mouseleave", handleMouseLeave);
+    };
+  }, [isMobile, effectiveOpen, isPinned, setOpen]);
+
   const contextValue = React.useMemo<SidebarContextValue>(
     () => ({
       state,
@@ -132,7 +191,7 @@ const Sidebar = React.forwardRef<
     collapsible?: "offcanvas" | "icon" | "none";
   }
 >(({ side = "left", variant = "sidebar", collapsible = "offcanvas", className, children, ...props }, ref) => {
-  const { isMobile, state, openMobile, setOpenMobile, isHovering, setIsHovering, isPinned } = useSidebar();
+  const { isMobile, state, openMobile, setOpenMobile, setIsHovering, isPinned, togglePin } = useSidebar();
 
   const isCollapsibleNone = collapsible === "none";
   const isMobileView = isMobile;
@@ -220,10 +279,31 @@ const Sidebar = React.forwardRef<
       >
         <div
           data-sidebar="sidebar"
-          className="flex h-full w-full flex-col bg-sidebar group-data-[variant=floating]:rounded-lg group-data-[variant=floating]:border group-data-[variant=floating]:border-sidebar-border group-data-[variant=floating]:shadow"
+          className="relative flex h-full w-full flex-col bg-sidebar group-data-[variant=floating]:rounded-lg group-data-[variant=floating]:border group-data-[variant=floating]:border-sidebar-border group-data-[variant=floating]:shadow"
           onMouseEnter={() => !isPinned && setIsHovering(true)}
           onMouseLeave={() => !isPinned && setIsHovering(false)}
         >
+          {state === "expanded" && (
+            <Button
+              type="button"
+              data-sidebar="pin"
+              variant="ghost"
+              size="icon"
+              onClick={togglePin}
+              aria-label={isPinned ? "Desafixar menu" : "Fixar menu"}
+              aria-pressed={isPinned}
+              title={isPinned ? "Desafixar menu" : "Fixar menu"}
+              className={cn(
+                "absolute right-2.5 top-2.5 z-30 h-7 w-7 shadow-sm backdrop-blur-sm transition-colors",
+                isPinned
+                  ? "bg-primary/15 text-primary hover:bg-primary/25 hover:text-primary"
+                  : "bg-background/80 text-muted-foreground hover:bg-muted hover:text-foreground",
+              )}
+            >
+              {isPinned ? <PinOff className="h-4 w-4" /> : <Pin className="h-4 w-4" />}
+              <span className="sr-only">{isPinned ? "Desafixar menu" : "Fixar menu"}</span>
+            </Button>
+          )}
           {children}
         </div>
       </div>
