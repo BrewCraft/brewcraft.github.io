@@ -266,8 +266,13 @@ function getProviderEnvName(provider: CloudProvider) {
 }
 
 function getProviderClientId(provider: CloudProvider) {
-  const envKey = `VITE_${getProviderEnvName(provider)}_CLIENT_ID`;
-  return normalizeCloudClientId(import.meta.env[envKey]);
+  if (provider === "dropbox") {
+    return normalizeCloudClientId(import.meta.env.VITE_DROPBOX_CLIENT_ID);
+  }
+  if (provider === "google-drive") {
+    return normalizeCloudClientId(import.meta.env.VITE_GOOGLE_CLIENT_ID);
+  }
+  return normalizeCloudClientId(import.meta.env.VITE_ONEDRIVE_CLIENT_ID);
 }
 
 export function normalizeCloudClientId(value: unknown): string {
