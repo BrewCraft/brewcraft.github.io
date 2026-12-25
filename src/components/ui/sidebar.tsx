@@ -349,11 +349,11 @@ const SidebarHeader = React.forwardRef<HTMLDivElement, React.ComponentProps<"div
               size="icon"
               className="h-7 w-7 justify-self-end"
               onClick={togglePin}
-              aria-label={isPinned ? "Desafixar menu" : "Fixar menu aberto"}
+              aria-label={isPinned ? "Desafixar menu" : "Fixar menu"}
             >
-              {isPinned ? <Pin className="h-4 w-4" /> : <PinOff className="h-4 w-4" />}
+              {isPinned ? <PinOff className="h-4 w-4" /> : <Pin className="h-4 w-4" />}
               <TooltipContent side="bottom" align="center">
-                {isPinned ? "Desafixar menu" : "Fixar menu aberto"}
+                {isPinned ? "Desafixar menu" : "Fixar menu"}
               </TooltipContent>
             </Button>
           </TooltipTrigger>
