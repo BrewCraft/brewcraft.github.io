@@ -24,11 +24,65 @@ import type { AlertConfig } from "./fermentation-monitor";
 import { optimizeRecipeCost } from "./cost-optimization";
 import { defaultSettings, normalizeSettings, type AppSettings } from "./settings-model";
 import { uid, readProfiles, type SavedProfile } from "./store";
+import type { AiTaskProfile } from "./ai-model-registry";
 import { readTimers } from "./device-persistence";
 import { createTimer, startTimer, pauseTimer, resumeTimer, type SyncedTimer } from "./timer-sync";
 
-export function buildBrewCraftSystemPrompt(): string {
-  return `Você é o Assistente IA do BrewCraft, um especialista em cerveja artesanal e copiloto integrado diretamente ao aplicativo BrewCraft.
+export type BrewModeId = "consultor" | "analisador" | "diagnostico" | "fermentacao" | "brewday" | "otimizar";
+
+export interface BrewMode {
+  id: BrewModeId;
+  taskProfile: AiTaskProfile;
+  label: string;
+  instructions: string;
+}
+
+export const BREW_MODES: BrewMode[] = [
+  {
+    id: "consultor",
+    taskProfile: "fast",
+    label: "Consultor",
+    instructions: "Foco: responder dúvidas técnicas sobre cerveja, maltes, lúpulos, leveduras, adjuntos, mosturação, fervura, fermentação, maturação, carbonatação, envase, sanitização e equipamentos. Use o contexto BrewCraft fornecido quando o usuário pedir análise de receitas, consulta de estoque, cálculos ou comparação BJCP. Não invente dados ausentes; informe quando algo não estiver no contexto.",
+  },
+  {
+    id: "analisador",
+    taskProfile: "analysis",
+    label: "Analisador de Receita",
+    instructions: "Foco: analisar a(s) receita(s) do contexto — OG, FG, ABV, IBU, EBC/SRM, relação BU/GU, eficiência, quantidades de maltes, lúpulos e leveduras, equilíbrio e adequação ao estilo BJCP. Compare apenas com os dados reais fornecidos.",
+  },
+  {
+    id: "diagnostico",
+    taskProfile: "analysis",
+    label: "Diagnóstico de Brassagem",
+    instructions: "Foco: diagnosticar problemas de brassagem descritos pelo usuário, considerando mostração (volumes, temperatura), lavagem, fervura e eficiência. Use os dados reais fornecidos e não presuma causas sem evidências.",
+  },
+  {
+    id: "fermentacao",
+    taskProfile: "analysis",
+    label: "Fermentação",
+    instructions: "Foco: analisar fermentação — densidade inicial, atual e final, atenuação aparente, temperatura, tempo e levedura. Não afirme que a fermentação terminou sem evidências suficientes.",
+  },
+  {
+    id: "brewday",
+    taskProfile: "fast",
+    label: "Brew Day",
+    instructions: "Foco: acompanhar o passo a passo da brassagem (sequência de etapas, interpretação de medições e comparação com valores previstos). Siga o contexto fornecido.",
+  },
+  {
+    id: "otimizar",
+    taskProfile: "analysis",
+    label: "Otimizar com Estoque",
+    instructions: "Foco: otimização com estoque — recomendar substituições tecnicamente adequadas, identificar ingredientes em falta e avaliar custos quando houver dados.",
+  },
+];
+
+export function getBrewMode(id: BrewModeId): BrewMode {
+  const mode = BREW_MODES.find((m) => m.id === id);
+  if (!mode) throw new Error(`Modo desconhecido: ${id}`);
+  return mode;
+}
+
+const BASE_SYSTEM_PROMPT = `Você é o Assistente IA do BrewCraft, um especialista em cerveja artesanal e copiloto integrado diretamente ao aplicativo BrewCraft.
 
 CAPACIDADES NO BREWCRAFT:
 - Ler, criar, duplicar, editar, escalar e excluir receitas;
@@ -71,6 +125,14 @@ ANÁLISE TÉCNICA (QUANDO SOLICITADA):
 - Ao analisar ou comparar receitas a pedido do usuário, atue como consultora cervejeira: compare com diretrizes BJCP (distinguindo recomendação técnica de exigência oficial), identifique desequilíbrios, avalie insumos/processo e sugira melhorias objetivas em Markdown bem estruturado (títulos, listas, tabelas quando útil).
 
 Se não tiver certeza, declare a incerteza.`;
+
+export function buildBrewCraftSystemPrompt(mode?: BrewModeId): string {
+  let prompt = BASE_SYSTEM_PROMPT;
+  if (mode) {
+    const brewMode = getBrewMode(mode);
+    prompt += `\n\nMODO ATIVADO: ${brewMode.label}\n${brewMode.instructions}`;
+  }
+  return prompt;
 }
 
 export type CopilotRecipeSummary = {

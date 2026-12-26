@@ -42,8 +42,10 @@ import { useToast } from "@/hooks/use-toast";
 import { GeminiService, geminiLimiter, type Message, GEMINI_3_LIVE_MODELS, GEMINI_3_FALLBACK_MODELS, DEFAULT_GEMINI_3_MODEL, supportsImages } from "@/lib/gemini";
 import { NvidiaService, NVIDIA_MODEL_LABELS, NVIDIA_KNOWN_MODELS, DEFAULT_NVIDIA_MODEL, NVIDIA_PROXY_AVAILABLE, NVIDIA_UNAVAILABLE_MESSAGE, type NvidiaModelType } from "@/lib/nvidia";
 import { loadModelCatalog, selectModelFromCatalog, type ModelCatalog } from "@/lib/model-catalog";
+import { loadAiModelRegistry, getChatReadyModels, pickModelForTask, type AIModelRegistry } from "@/lib/ai-model-registry";
 import { useGeminiLive } from "@/hooks/use-gemini-live";
 import { prepareCopilotTurn, proposeRecipeCreate, proposeRecipeUpdate, proposeInventoryAdd, applyProposal, executeCalculator, extractJsonObject, shouldAllowCopilotMutation, proposeDuplicateRecipe, proposeDeleteRecipe, proposeScaleRecipe, proposeCreateBatch, proposeUpdateBatch, proposeCompleteBatch, proposeDeleteBatch, proposeUpdateInventory, proposeDeductInventory, proposeDeleteInventory, proposeCreateProfile, proposeUpdateProfile, proposeDeleteProfile, proposeTimerAction, proposeNavigate, type Proposal } from "@/lib/ai-copilot";
+import { BREW_MODES, type BrewModeId } from "@/lib/ai-copilot";
 import { MarkdownContent } from "@/components/MarkdownContent";
 import { readSettings, saveSettings, useSettings } from "@/lib/settings";
 import { useWakeWord } from "@/hooks/useWakeWord";
@@ -539,6 +541,7 @@ export default function AiAssistant() {
   const [isLoading, setIsLoading] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
+  const [brewMode, setBrewMode] = useState<BrewModeId>("consultor");
   const [retryMessage, setRetryMessage] = useState<{ text: string; image?: string } | null>(null);
   const [actualModelUsed, setActualModelUsed] = useState<string | null>(null);
   const [fallbackOccurred, setFallbackOccurred] = useState(false);
@@ -549,6 +552,38 @@ export default function AiAssistant() {
   const [keyModalDismissed, setKeyModalDismissed] = useState(false);
   const [testingKey, setTestingKey] = useState(false);
   const [showProviderSelector, setShowProviderSelector] = useState(false);
+
+  const handleSecondOpinion = async () => {
+    if (!secondOpinionModel || !settings.nvidiaApiKey) return;
+    const lastUserIdx = messages.map((m, i) => (m.role === "user" ? i : -1)).filter((i) => i >= 0).pop();
+    if (lastUserIdx === undefined || lastUserIdx < 0) return;
+    const lastUser = messages[lastUserIdx];
+    if (!lastUser || lastUser.role !== "user") return;
+    const turnPlan = prepareCopilotTurn(
+      lastUser.content,
+      messages.slice(0, lastUserIdx + 1),
+      { getRecipes: () => recipes, getInventory: () => inventory, getSettings: () => readSettings() },
+      { hasImage: false, currentUserMessage: lastUser },
+    );
+    if (!turnPlan.messagesForModel || turnPlan.messagesForModel.length === 0) return;
+    try {
+      const { NvidiaService } = await import("@/lib/nvidia");
+      const nvidia = new NvidiaService(settings.nvidiaApiKey, secondOpinionModel.id, brewMode);
+      const response = await nvidia.chat(turnPlan.messagesForModel, turnPlan.context);
+      const text = response.text.trim();
+      if (!text) {
+        toast({ title: "Resposta vazia da 2ª opinião", variant: "destructive" });
+        return;
+      }
+      const chatId = activeChatId ?? uid();
+      const updated = [...messages, { role: "model" as const, content: `**Segunda Opinião (NVIDIA)**\n${text}` }];
+      setMessages(updated);
+      persistChatHistory(updated, chatId);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Erro na segunda opinião.";
+      toast({ title: "Erro na 2ª opinião (NVIDIA)", description: message, variant: "destructive" });
+    }
+  };
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -585,6 +620,7 @@ export default function AiAssistant() {
 
   const [modelCatalog, setModelCatalog] = useState<ModelCatalog | null>(null);
   const [refreshingModels, setRefreshingModels] = useState(false);
+  const [aiModelRegistry, setAiModelRegistry] = useState<AIModelRegistry | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -596,6 +632,28 @@ export default function AiAssistant() {
       .catch(() => {});
     return () => { cancelled = true; };
   }, [settings.geminiApiKey, settings.nvidiaApiKey]);
+
+  useEffect(() => {
+    let cancelled = false;
+    loadAiModelRegistry({
+      geminiApiKey: settings.geminiApiKey || "",
+      nvidiaApiKey: settings.nvidiaApiKey || "",
+    })
+      .then((registry) => { if (!cancelled) setAiModelRegistry(registry); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [settings.geminiApiKey, settings.nvidiaApiKey]);
+
+  const chatReadyGeminiModels = aiModelRegistry
+    ? getChatReadyModels({ models: aiModelRegistry.models.filter((m) => m.provider === "gemini") })
+    : [];
+  const chatReadyNvidiaModels = aiModelRegistry
+    ? getChatReadyModels({ models: aiModelRegistry.models.filter((m) => m.provider === "nvidia") })
+    : [];
+  const secondOpinionModel = aiModelRegistry
+    ? pickModelForTask("second-opinion", aiModelRegistry)
+    : null;
+  const showSecondOpinion = Boolean(secondOpinionModel && settings.nvidiaApiKey);
 
   const refreshModelCatalog = useCallback(async () => {
     setRefreshingModels(true);
@@ -928,7 +986,7 @@ export default function AiAssistant() {
 
       if (aiProvider === "gemini") {
         const { GeminiService } = await import("@/lib/gemini");
-        const gemini = new GeminiService(apiKey, selectedModel);
+        const gemini = new GeminiService(apiKey, selectedModel, brewMode);
 
         const turnPlan = prepareCopilotTurn(
           currentText,
@@ -975,7 +1033,7 @@ export default function AiAssistant() {
         }
       } else {
         const { NvidiaService } = await import("@/lib/nvidia");
-        const nvidia = new NvidiaService(apiKey, selectedModel);
+        const nvidia = new NvidiaService(apiKey, selectedModel, brewMode);
 
         const turnPlan = prepareCopilotTurn(
           currentText,
@@ -1485,7 +1543,7 @@ export default function AiAssistant() {
                 model={selectedModel}
                 onChange={(m) => saveSettingsHook(aiProvider === "gemini" ? { geminiModel: m } : { nvidiaModel: m })}
                 provider={aiProvider}
-                options={aiProvider === "gemini" ? (modelCatalog?.gemini ?? GEMINI_MODEL_OPTIONS) : (modelCatalog?.nvidia ?? NVIDIA_KNOWN_MODELS)}
+                options={aiProvider === "gemini" ? (chatReadyGeminiModels.length > 0 ? chatReadyGeminiModels.map((m) => m.id) : (modelCatalog?.gemini ?? GEMINI_MODEL_OPTIONS)) : (chatReadyNvidiaModels.length > 0 ? chatReadyNvidiaModels.map((m) => m.id) : (modelCatalog?.nvidia ?? NVIDIA_KNOWN_MODELS))}
               />
               <Button
                 variant="outline"
@@ -1628,6 +1686,24 @@ export default function AiAssistant() {
         )}
 
         <Card className="flex-1 overflow-hidden flex flex-col bg-slate-50/50 dark:bg-slate-900/50 min-h-0 relative">
+          <div className="flex items-center gap-1 px-4 pt-3 flex-wrap">
+            <span className="text-xs text-muted-foreground">Modo cervejeiro:</span>
+            {BREW_MODES.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => setBrewMode(m.id)}
+                className={
+                  brewMode === m.id
+                    ? "rounded-full border border-primary/40 bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary"
+                    : "rounded-full border px-2.5 py-1 text-xs text-muted-foreground hover:text-foreground"
+                }
+                aria-pressed={brewMode === m.id}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
           <div className="absolute top-4 right-4 flex items-center gap-2 z-10">
             {live.isActive && (
               <Badge variant="outline" className="bg-red-50 text-red-600 border-red-200 animate-pulse flex items-center gap-1">
@@ -1708,6 +1784,19 @@ export default function AiAssistant() {
                     </div>
                   );
                 })}
+                {showSecondOpinion && messages.length > 0 && messages[messages.length - 1]?.role === "model" && (
+                  <div className="flex justify-start">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="gap-2"
+                      type="button"
+                      onClick={() => { void handleSecondOpinion(); }}
+                    >
+                      Pedir 2ª opinião (NVIDIA)
+                    </Button>
+                  </div>
+                )}
                  {isLoading && !(messages.length > 0 && messages[messages.length - 1]?.role === "model" && (messages[messages.length - 1] as Message).content === "") && (
                    <div className="flex justify-start">
                      <div className="flex gap-3 max-w-[85%]">

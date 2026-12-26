@@ -1,5 +1,5 @@
 import { type Message } from "./gemini";
-import { buildBrewCraftSystemPrompt } from "./ai-copilot";
+import { buildBrewCraftSystemPrompt, type BrewModeId } from "./ai-copilot";
 
 export const NVIDIA_DEV_BASE_URL = "/api/nvidia/v1";
 const isProductionBuild = import.meta.env?.PROD === true;
@@ -89,9 +89,12 @@ export class NvidiaService {
   private modelName: string;
   private abortController: AbortController | null = null;
 
-  constructor(apiKey: string, modelName: string = DEFAULT_NVIDIA_MODEL) {
+  private mode?: BrewModeId;
+
+  constructor(apiKey: string, modelName: string = DEFAULT_NVIDIA_MODEL, mode?: BrewModeId) {
     this.apiKey = apiKey;
     this.modelName = modelName;
+    this.mode = mode;
   }
 
   setAbortController(controller: AbortController) {
@@ -125,7 +128,7 @@ export class NvidiaService {
       return { role, content: text };
     });
     if (!mapped.some(m => m.role === "system")) {
-      return [{ role: "system", content: buildBrewCraftSystemPrompt() }, ...mapped];
+      return [{ role: "system", content: buildBrewCraftSystemPrompt(this.mode) }, ...mapped];
     }
     return mapped;
   }

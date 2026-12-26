@@ -29,6 +29,8 @@ import {
   proposeTimerAction,
   proposeNavigate,
   buildBrewCraftSystemPrompt,
+  getBrewMode,
+  BREW_MODES,
   type Proposal,
   type CopilotChatMessage,
 } from "./ai-copilot";
@@ -575,5 +577,40 @@ describe("system prompt do BrewCraft", () => {
     const withSystem = internal.buildMessages([{ role: "system", content: "x" }, { role: "user", content: "oi" }]);
     assert.equal(withSystem.length, 2);
     assert.equal(withSystem[0].content, "x");
+  });
+});
+
+describe("modos cervejeiros (Etapa 3)", () => {
+  test("getBrewMode retorna os modos com taskProfile correto", () => {
+    const byId = Object.fromEntries(BREW_MODES.map((m) => [m.id, m]));
+    assert.equal(byId.consultor.taskProfile, "fast");
+    assert.equal(byId.brewday.taskProfile, "fast");
+    assert.equal(byId.analisador.taskProfile, "analysis");
+    assert.equal(byId.diagnostico.taskProfile, "analysis");
+    assert.equal(byId.fermentacao.taskProfile, "analysis");
+    assert.equal(byId.otimizar.taskProfile, "analysis");
+    assert.equal(getBrewMode("analisador").label, "Analisador de Receita");
+  });
+
+  test("buildBrewCraftSystemPrompt(mode) inclui as instruções do modo", () => {
+    const prompt = buildBrewCraftSystemPrompt("analisador");
+    assert.ok(prompt.includes("MODO ATIVADO: Analisador de Receita"));
+    assert.ok(prompt.includes("OG, FG, ABV, IBU, EBC/SRM"));
+    const base = buildBrewCraftSystemPrompt();
+    assert.ok(!base.includes("MODO ATIVADO"));
+  });
+
+  test("GeminiService aceita modo e usa system prompt especializado", () => {
+    const service = new GeminiService("fake-key", "gemini-3.6-flash", "analisador");
+    const internal = service as unknown as { getRequestConfig: (signal?: unknown) => { systemInstruction?: string } };
+    const config = internal.getRequestConfig();
+    assert.ok(config.systemInstruction?.includes("MODO ATIVADO: Analisador de Receita"));
+  });
+
+  test("NvidiaService aceita modo e usa system prompt especializado", () => {
+    const service = new NvidiaService("fake-key", "nvidia/foo", "diagnostico");
+    const internal = service as unknown as { buildMessages: (messages: Array<{ role: string; content: string }>) => Array<{ role: string; content: string }> };
+    const messages = internal.buildMessages([{ role: "user", content: "oi" }]);
+    assert.ok(messages[0].content.includes("MODO ATIVADO: Diagnóstico de Brassagem"));
   });
 });

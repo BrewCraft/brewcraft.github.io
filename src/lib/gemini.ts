@@ -1,6 +1,6 @@
 import { GoogleGenAI, type Content, type GenerateContentConfig, type Part } from "@google/genai";
 import { type Recipe } from "./recipe-calc";
-import { buildBrewCraftSystemPrompt } from "./ai-copilot";
+import { buildBrewCraftSystemPrompt, type BrewModeId } from "./ai-copilot";
 
 export const DEFAULT_GEMINI_3_MODEL = "gemini-3.6-flash";
 
@@ -187,16 +187,19 @@ export class GeminiService {
   private apiKey: string;
   private modelName: string;
 
-  constructor(apiKey: string, modelName: string = DEFAULT_GEMINI_3_MODEL) {
+  private mode?: BrewModeId;
+
+  constructor(apiKey: string, modelName: string = DEFAULT_GEMINI_3_MODEL, mode?: BrewModeId) {
     this.apiKey = apiKey;
     this.modelName = resolveGeminiModelName(modelName);
+    this.mode = mode;
     this.ai = new GoogleGenAI({ apiKey });
   }
 
   private getRequestConfig(signal?: AbortSignal, model?: string): GenerateContentConfig {
     const config: GenerateContentConfig = {
       abortSignal: signal,
-      systemInstruction: buildBrewCraftSystemPrompt(),
+      systemInstruction: buildBrewCraftSystemPrompt(this.mode),
     };
     if (isFlashGeminiModel(model)) {
       config.thinkingConfig = { thinkingBudget: 0 };
