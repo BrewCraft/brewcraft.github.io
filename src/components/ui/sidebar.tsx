@@ -314,11 +314,9 @@ Sidebar.displayName = "Sidebar";
 
 const SidebarTrigger = React.forwardRef<React.ElementRef<typeof Button>, React.ComponentProps<typeof Button>>(
   ({ className, onClick, ...props }, ref) => {
-    const { isMobile, toggleSidebar } = useSidebar();
-
-    if (!isMobile) {
-      return null;
-    }
+    const { isMobile, state, openMobile, isPinned, setOpen, toggleSidebar, togglePin } = useSidebar();
+    const isExpanded = isMobile ? openMobile : state === "expanded";
+    const label = isExpanded ? "Fechar menu" : "Abrir menu";
 
     return (
       <Button
@@ -326,17 +324,37 @@ const SidebarTrigger = React.forwardRef<React.ElementRef<typeof Button>, React.C
         data-sidebar="trigger"
         variant="ghost"
         size="icon"
-        aria-label="Abrir menu"
-        title="Abrir menu"
-        className={cn("h-7 w-7", className)}
+        aria-label={label}
+        aria-expanded={isExpanded}
+        title={label}
+        className={cn(
+          "group h-10 w-6 rounded-full hover:bg-transparent focus-visible:ring-2",
+          className,
+        )}
         onClick={(event) => {
           onClick?.(event);
-          toggleSidebar();
+          if (isMobile) {
+            toggleSidebar();
+            return;
+          }
+          if (isPinned) {
+            togglePin();
+            return;
+          }
+          setOpen(!isExpanded);
         }}
         {...props}
       >
-        <Menu />
-        <span className="sr-only">Abrir menu</span>
+        <span
+          aria-hidden="true"
+          className={cn(
+            "block w-1.5 rounded-full transition-all duration-150",
+            isExpanded
+              ? "h-8 bg-primary/90 group-hover:bg-primary"
+              : "h-7 bg-slate-500/80 group-hover:h-8 group-hover:bg-slate-800 dark:bg-foreground/60 dark:group-hover:bg-foreground",
+          )}
+        />
+        <span className="sr-only">{label}</span>
       </Button>
     );
   },
