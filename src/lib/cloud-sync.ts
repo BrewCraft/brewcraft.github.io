@@ -830,6 +830,7 @@ async function exchangeCodeForToken(
     const session = readProviderSession(provider);
     const connectedSession: ProviderSession = {
       accessToken: data.accessToken,
+      refreshToken: data.refreshToken ?? session?.refreshToken,
       sessionId: data.sessionId,
       expiresAt: nextExpiresAt,
       accountName: session?.accountName,
@@ -1056,7 +1057,7 @@ async function ensureAccessToken(provider: CloudProvider) {
 
 
   // Se o token expirou (ou vai expirar em 1 min)
-  if (session.expiresAt > 0 && Date.now() >= session.expiresAt - 60_000) {
+  if (session.expiresAt > 0 && Date.now() >= session.expiresAt - 120_000) {
     const refreshKey = provider === "google-drive" ? (session.sessionId ?? session.refreshToken ?? "") : session.refreshToken;
     if (!refreshKey) {
 
@@ -1076,6 +1077,22 @@ async function ensureAccessToken(provider: CloudProvider) {
   }
 
   return session.accessToken;
+}
+
+async function fetchWithGoogleTokenRetry(config: CloudSyncConfig, url: string, init: RequestInit): Promise<Response> {
+  let response = await fetch(url, init);
+  if (response.status === 401) {
+    try {
+      const session = readProviderSession(config.provider);
+      if (session?.sessionId) {
+        await refreshProviderToken(config.provider, session.refreshToken ?? "");
+      }
+    } catch {
+      // refresh failed; keep the original response
+    }
+    response = await fetch(url, init);
+  }
+  return response;
 }
 
 function buildAuthUrlForProvider(provider: CloudProvider, challenge: string, state: string, redirectUri: string) {
@@ -1395,7 +1412,7 @@ async function startProviderAuth(provider: CloudProvider) {
 
 export async function connectProvider(provider: CloudProvider) {
   const existing = readProviderSession(provider);
-  if (existing && existing.accessToken && Date.now() < existing.expiresAt - 60_000) {
+  if (existing && existing.accessToken && Date.now() < existing.expiresAt - 120_000) {
     return existing;
   }
 
@@ -1463,7 +1480,7 @@ async function findGoogleDriveFile(config: CloudSyncConfig) {
 
   let parentId: string | null = null;
   if (folderName) {
-    const folderResponse = await fetch(`https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(folderQuery)}&fields=files(id,name)&pageSize=10`, {
+    const folderResponse = await fetchWithGoogleTokenRetry(config, `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(folderQuery)}&fields=files(id,name)&pageSize=10`, {
       headers: { Authorization: `Bearer ${token}` },
     });
     if (folderResponse.ok) {
@@ -1476,7 +1493,7 @@ async function findGoogleDriveFile(config: CloudSyncConfig) {
     ? `'${parentId}' in parents and name = '${fileName.replace(/'/g, "\\'")}' and trashed = false`
     : `name = '${fileName.replace(/'/g, "\\'")}' and trashed = false`;
 
-  const response = await fetch(`https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(query)}&fields=files(id,name,mimeType,modifiedTime,webViewLink)&pageSize=10`, {
+  const response = await fetchWithGoogleTokenRetry(config, `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(query)}&fields=files(id,name,mimeType,modifiedTime,webViewLink)&pageSize=10`, {
     headers: { Authorization: `Bearer ${token}` },
   });
   if (!response.ok) {
@@ -1598,7 +1615,7 @@ async function readRemoteFile(config: CloudSyncConfig, forceFreshToken = false):
     const existing = await findGoogleDriveFile(config);
     if (!existing) return null;
 
-    const response = await fetch(`https://www.googleapis.com/drive/v3/files/${existing.id}?alt=media`, {
+    const response = await fetchWithGoogleTokenRetry(config, `https://www.googleapis.com/drive/v3/files/${existing.id}?alt=media`, {
       headers: { Authorization: `Bearer ${token}` },
     });
 
@@ -1667,7 +1684,7 @@ async function writeRemoteFile(config: CloudSyncConfig, content: string, forceFr
     const existing = await findGoogleDriveFile(config);
 
     if (existing) {
-      const response = await fetch(`https://www.googleapis.com/upload/drive/v3/files/${existing.id}?uploadType=media`, {
+      const response = await fetchWithGoogleTokenRetry(config, `https://www.googleapis.com/upload/drive/v3/files/${existing.id}?uploadType=media`, {
         method: "PATCH",
         headers: {
           Authorization: `Bearer ${token}`,
@@ -1696,7 +1713,7 @@ async function writeRemoteFile(config: CloudSyncConfig, content: string, forceFr
     form.append("metadata", new Blob([JSON.stringify(metadata)], { type: "application/json" }));
     form.append("file", new Blob([content], { type: "application/json" }));
 
-    const response = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart", {
+    const response = await fetchWithGoogleTokenRetry(config, "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart", {
       method: "POST",
       headers: {
         Authorization: `Bearer ${token}`,
@@ -2373,7 +2390,7 @@ async function listAiChatFiles(config: CloudSyncConfig): Promise<Array<{ id: str
     const query = folderId
       ? `'${folderId}' in parents and name contains 'ai-chat-' and mimeType = 'application/json' and trashed = false`
       : "name contains 'ai-chat-' and mimeType = 'application/json' and trashed = false";
-    const response = await fetch(`https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(query)}&fields=files(id,name,modifiedTime)&pageSize=100`, {
+    const response = await fetchWithGoogleTokenRetry(config, `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(query)}&fields=files(id,name,modifiedTime)&pageSize=100`, {
       headers: { Authorization: `Bearer ${token}` },
     });
 

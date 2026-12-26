@@ -288,7 +288,7 @@ export default {
         await env.GOOGLE_SESSIONS.put(`${SESSION_PREFIX}${sessionId}`, JSON.stringify(sessionRecord), { expirationTtl: SESSION_TTL_SECONDS });
         await env.GOOGLE_SESSIONS.delete(txKey);
 
-        return jsonResponse({ ok: true, accessToken: tokenResponse.access_token, sessionId, expiresIn }, origin, 200);
+        return jsonResponse({ ok: true, accessToken: tokenResponse.access_token, refreshToken: tokenResponse.refresh_token, sessionId, expiresIn }, origin, 200);
       } catch (error) {
         const message = error instanceof Error ? error.message : "Google token exchange failed";
         return jsonResponse({ ok: false, error: message }, origin, 400);
