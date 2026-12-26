@@ -314,15 +314,11 @@ Sidebar.displayName = "Sidebar";
 
 const SidebarTrigger = React.forwardRef<React.ElementRef<typeof Button>, React.ComponentProps<typeof Button>>(
   ({ className, onClick, ...props }, ref) => {
-    const { isMobile, state, isPinned, setOpen, toggleSidebar, togglePin } = useSidebar();
-    const isExpanded = state === "expanded";
-    const label = isMobile
-      ? "Abrir menu"
-      : isPinned
-        ? "Desafixar menu"
-        : isExpanded
-          ? "Fixar menu"
-          : "Abrir menu";
+    const { isMobile, toggleSidebar } = useSidebar();
+
+    if (!isMobile) {
+      return null;
+    }
 
     return (
       <Button
@@ -330,30 +326,17 @@ const SidebarTrigger = React.forwardRef<React.ElementRef<typeof Button>, React.C
         data-sidebar="trigger"
         variant="ghost"
         size="icon"
-        aria-label={label}
-        aria-pressed={!isMobile && isExpanded ? isPinned : undefined}
-        title={label}
-        className={cn(
-          "h-7 w-7",
-          !isMobile && isPinned && "text-primary bg-primary/10 hover:bg-primary/20 hover:text-primary",
-          className,
-        )}
+        aria-label="Abrir menu"
+        title="Abrir menu"
+        className={cn("h-7 w-7", className)}
         onClick={(event) => {
           onClick?.(event);
-          if (isMobile) {
-            toggleSidebar();
-            return;
-          }
-          if (!isExpanded) {
-            setOpen(true);
-            return;
-          }
-          togglePin();
+          toggleSidebar();
         }}
         {...props}
       >
-        {isMobile ? <Menu /> : isPinned ? <PinOff /> : isExpanded ? <Pin /> : <PanelLeft />}
-        <span className="sr-only">{label}</span>
+        <Menu />
+        <span className="sr-only">Abrir menu</span>
       </Button>
     );
   },
