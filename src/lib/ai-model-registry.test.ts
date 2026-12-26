@@ -14,6 +14,7 @@ import {
   writeRegistryCache,
   isRegistryCacheFresh,
   pickModelForTask,
+  getModelOptionsForProvider,
   type AIModelInfo,
   type AIModelStatus,
   type AIModelCapability,
@@ -328,5 +329,39 @@ describe("pickModelForTask", () => {
   test("retorna null quando não há modelos", () => {
     assert.equal(pickModelForTask("fast", { models: [], updatedAt: Date.now() }), null);
     assert.equal(pickModelForTask("fast", null), null);
+  });
+});
+
+describe("getModelOptionsForProvider", () => {
+  test("usa apenas modelos tested_ok quando existirem", () => {
+    const registry = {
+      models: [
+        makeModel("gemini-3.6-flash", "gemini", ["chat"], "tested_ok"),
+        makeModel("gemini-2.5-pro", "gemini", ["chat"], "discovered"),
+        makeModel("imagen-3-pro", "gemini", ["image"], "discovered"),
+      ],
+      updatedAt: Date.now(),
+    };
+    const options = getModelOptionsForProvider(registry, "gemini");
+    assert.deepEqual(options, ["gemini-3.6-flash"]);
+  });
+
+  test("sem tested_ok, lista apenas modelos descobertos seguros (chat-capable)", () => {
+    const registry = {
+      models: [
+        makeModel("gemini-2.5-flash", "gemini", ["chat"], "discovered"),
+        makeModel("imagen-3-pro", "gemini", ["image"], "discovered"),
+        makeModel("gemini-3.6-flash", "gemini", ["chat"], "unavailable"),
+      ],
+      updatedAt: Date.now(),
+    };
+    const options = getModelOptionsForProvider(registry, "gemini");
+    assert.deepEqual(options, ["gemini-2.5-flash"]);
+  });
+
+  test("retorna [] para registry nula ou sem modelos do provedor", () => {
+    assert.deepEqual(getModelOptionsForProvider(null, "gemini"), []);
+    const registry = { models: [makeModel("nvidia/x", "nvidia", ["chat"], "discovered")], updatedAt: Date.now() };
+    assert.deepEqual(getModelOptionsForProvider(registry, "gemini"), []);
   });
 });

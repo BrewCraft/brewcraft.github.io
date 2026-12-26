@@ -25,6 +25,7 @@ import {
   Eye,
   EyeOff,
   RefreshCw,
+  FlaskConical,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -42,7 +43,7 @@ import { useToast } from "@/hooks/use-toast";
 import { GeminiService, geminiLimiter, type Message, GEMINI_3_LIVE_MODELS, GEMINI_3_FALLBACK_MODELS, DEFAULT_GEMINI_3_MODEL, supportsImages } from "@/lib/gemini";
 import { NvidiaService, NVIDIA_MODEL_LABELS, NVIDIA_KNOWN_MODELS, DEFAULT_NVIDIA_MODEL, NVIDIA_PROXY_AVAILABLE, NVIDIA_UNAVAILABLE_MESSAGE, type NvidiaModelType } from "@/lib/nvidia";
 import { loadModelCatalog, selectModelFromCatalog, type ModelCatalog } from "@/lib/model-catalog";
-import { loadAiModelRegistry, getChatReadyModels, pickModelForTask, type AIModelRegistry } from "@/lib/ai-model-registry";
+import { loadAiModelRegistry, getModelOptionsForProvider, pickModelForTask, runModelValidation, readRegistryCache, type AIModelRegistry } from "@/lib/ai-model-registry";
 import { useGeminiLive } from "@/hooks/use-gemini-live";
 import { prepareCopilotTurn, proposeRecipeCreate, proposeRecipeUpdate, proposeInventoryAdd, applyProposal, executeCalculator, extractJsonObject, shouldAllowCopilotMutation, proposeDuplicateRecipe, proposeDeleteRecipe, proposeScaleRecipe, proposeCreateBatch, proposeUpdateBatch, proposeCompleteBatch, proposeDeleteBatch, proposeUpdateInventory, proposeDeductInventory, proposeDeleteInventory, proposeCreateProfile, proposeUpdateProfile, proposeDeleteProfile, proposeTimerAction, proposeNavigate, type Proposal } from "@/lib/ai-copilot";
 import { BREW_MODES, type BrewModeId } from "@/lib/ai-copilot";
@@ -620,6 +621,7 @@ export default function AiAssistant() {
 
   const [modelCatalog, setModelCatalog] = useState<ModelCatalog | null>(null);
   const [refreshingModels, setRefreshingModels] = useState(false);
+  const [testingModels, setTestingModels] = useState(false);
   const [aiModelRegistry, setAiModelRegistry] = useState<AIModelRegistry | null>(null);
 
   useEffect(() => {
@@ -644,12 +646,7 @@ export default function AiAssistant() {
     return () => { cancelled = true; };
   }, [settings.geminiApiKey, settings.nvidiaApiKey]);
 
-  const chatReadyGeminiModels = aiModelRegistry
-    ? getChatReadyModels({ models: aiModelRegistry.models.filter((m) => m.provider === "gemini") })
-    : [];
-  const chatReadyNvidiaModels = aiModelRegistry
-    ? getChatReadyModels({ models: aiModelRegistry.models.filter((m) => m.provider === "nvidia") })
-    : [];
+  const modelOptions = aiModelRegistry ? getModelOptionsForProvider(aiModelRegistry, aiProvider) : [];
   const secondOpinionModel = aiModelRegistry
     ? pickModelForTask("second-opinion", aiModelRegistry)
     : null;
@@ -668,6 +665,32 @@ export default function AiAssistant() {
       setRefreshingModels(false);
     }
   }, [settings.geminiApiKey, settings.nvidiaApiKey]);
+
+  const handleTestModels = async () => {
+    if (!aiModelRegistry) return;
+    const apiKey = aiProvider === "gemini" ? (settings.geminiApiKey || "") : (settings.nvidiaApiKey || "");
+    if (!apiKey) {
+      toast({ title: "Teste de modelos", description: "Configure a chave da API do provedor ativo primeiro.", variant: "destructive" });
+      return;
+    }
+    setTestingModels(true);
+    try {
+      const models = aiModelRegistry.models.filter((m) => m.provider === aiProvider && m.status === "discovered");
+      for (const m of models) {
+        await runModelValidation({ provider: m.provider, modelId: m.id, apiKey });
+      }
+      const registry = readRegistryCache();
+      if (registry) setAiModelRegistry(registry);
+      const total = registry?.models.length ?? 0;
+      const okCount = registry?.models.filter((m) => m.status === "tested_ok").length ?? 0;
+      toast({ title: "Testes de modelos concluídos", description: `${okCount} funcionando, ${total - okCount} indisponíveis` });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Erro ao testar modelos.";
+      toast({ title: "Erro ao testar modelos", description: message, variant: "destructive" });
+    } finally {
+      setTestingModels(false);
+    }
+  };
 
   useEffect(() => {
     if (!modelCatalog) return;
@@ -1543,7 +1566,7 @@ export default function AiAssistant() {
                 model={selectedModel}
                 onChange={(m) => saveSettingsHook(aiProvider === "gemini" ? { geminiModel: m } : { nvidiaModel: m })}
                 provider={aiProvider}
-                options={aiProvider === "gemini" ? (chatReadyGeminiModels.length > 0 ? chatReadyGeminiModels.map((m) => m.id) : (modelCatalog?.gemini ?? GEMINI_MODEL_OPTIONS)) : (chatReadyNvidiaModels.length > 0 ? chatReadyNvidiaModels.map((m) => m.id) : (modelCatalog?.nvidia ?? NVIDIA_KNOWN_MODELS))}
+                options={modelOptions}
               />
               <Button
                 variant="outline"
@@ -1554,6 +1577,16 @@ export default function AiAssistant() {
                 disabled={refreshingModels}
               >
                 <RefreshCw className={`w-4 h-4 ${refreshingModels ? "animate-spin" : ""}`} />
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-9 w-9 shrink-0"
+                onClick={() => { void handleTestModels(); }}
+                aria-label="Testar modelos"
+                disabled={testingModels}
+              >
+                <FlaskConical className={`w-4 h-4 ${testingModels ? "animate-spin" : ""}`} />
               </Button>
             </>
           )}

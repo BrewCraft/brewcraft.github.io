@@ -97,6 +97,14 @@ export function getChatReadyModels(registry: AIModelRegistry): AIModelInfo[] {
   return registry.models.filter((m) => isChatCapable(m) && m.status === "tested_ok");
 }
 
+export function getModelOptionsForProvider(registry: AIModelRegistry | null, provider: AIModelProvider): string[] {
+  if (!registry) return [];
+  const providerModels = registry.models.filter((m) => m.provider === provider);
+  const ready = providerModels.filter((m) => isChatCapable(m) && m.status === "tested_ok");
+  if (ready.length > 0) return ready.map((m) => m.id);
+  return providerModels.filter((m) => isChatCapable(m) && (m.status === "discovered" || m.status === "tested_ok")).map((m) => m.id);
+}
+
 export function parseGeminiModelList(payload: unknown): Array<{ id: string; displayName?: string; meta?: AIModelMeta }> {
   if (!payload || typeof payload !== "object") return [];
   const models = (payload as Record<string, unknown>).models;
