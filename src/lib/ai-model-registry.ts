@@ -98,12 +98,19 @@ export function getChatReadyModels(registry: AIModelRegistry): AIModelInfo[] {
   return registry.models.filter((m) => isChatCapable(m) && m.status === "tested_ok");
 }
 
+const SAFE_FALLBACK_MODEL_IDS: Record<AIModelProvider, string[]> = {
+  gemini: ["gemini-flash-latest", "gemini-2.5-flash", "gemini-pro-latest"],
+  nvidia: ["nvidia/nemotron-3.5-lightning-30b-a3b"],
+};
+
 export function getModelOptionsForProvider(registry: AIModelRegistry | null, provider: AIModelProvider): string[] {
-  if (!registry) return [];
+  if (!registry) return [...SAFE_FALLBACK_MODEL_IDS[provider]];
   const providerModels = registry.models.filter((m) => m.provider === provider);
   const ready = providerModels.filter((m) => isChatCapable(m) && m.status === "tested_ok");
   if (ready.length > 0) return ready.map((m) => m.id);
-  return providerModels.filter((m) => isChatCapable(m) && (m.status === "discovered" || m.status === "tested_ok")).map((m) => m.id);
+  const discovered = providerModels.filter((m) => isChatCapable(m) && m.status === "discovered");
+  if (discovered.length > 0) return discovered.map((m) => m.id);
+  return [...SAFE_FALLBACK_MODEL_IDS[provider]];
 }
 
 export function parseGeminiModelList(payload: unknown): Array<{ id: string; displayName?: string; meta?: AIModelMeta }> {

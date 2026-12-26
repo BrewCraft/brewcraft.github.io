@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useCallback } from "react";
+import React, { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Send,
@@ -43,7 +43,7 @@ import { useToast } from "@/hooks/use-toast";
 import { GeminiService, geminiLimiter, type Message, GEMINI_3_LIVE_MODELS, GEMINI_3_FALLBACK_MODELS, DEFAULT_GEMINI_3_MODEL, supportsImages } from "@/lib/gemini";
 import { NvidiaService, NVIDIA_MODEL_LABELS, NVIDIA_KNOWN_MODELS, DEFAULT_NVIDIA_MODEL, NVIDIA_PROXY_AVAILABLE, NVIDIA_UNAVAILABLE_MESSAGE, type NvidiaModelType } from "@/lib/nvidia";
 import { loadModelCatalog, selectModelFromCatalog, type ModelCatalog } from "@/lib/model-catalog";
-import { loadAiModelRegistry, getModelOptionsForProvider, pickModelForTask, runModelValidation, readRegistryCache, type AIModelRegistry } from "@/lib/ai-model-registry";
+import { loadAiModelRegistry, getModelOptionsForProvider, pickModelForTask, runModelValidation, readRegistryCache, AI_MODEL_REGISTRY_CACHE_KEY, type AIModelRegistry } from "@/lib/ai-model-registry";
 import { useGeminiLive } from "@/hooks/use-gemini-live";
 import { prepareCopilotTurn, proposeRecipeCreate, proposeRecipeUpdate, proposeInventoryAdd, applyProposal, executeCalculator, extractJsonObject, shouldAllowCopilotMutation, proposeDuplicateRecipe, proposeDeleteRecipe, proposeScaleRecipe, proposeCreateBatch, proposeUpdateBatch, proposeCompleteBatch, proposeDeleteBatch, proposeUpdateInventory, proposeDeductInventory, proposeDeleteInventory, proposeCreateProfile, proposeUpdateProfile, proposeDeleteProfile, proposeTimerAction, proposeNavigate, type Proposal } from "@/lib/ai-copilot";
 import { BREW_MODES, type BrewModeId } from "@/lib/ai-copilot";
@@ -646,7 +646,18 @@ export default function AiAssistant() {
     return () => { cancelled = true; };
   }, [settings.geminiApiKey, settings.nvidiaApiKey]);
 
-  const modelOptions = aiModelRegistry ? getModelOptionsForProvider(aiModelRegistry, aiProvider) : [];
+  const modelOptions = useMemo(
+    () => (aiModelRegistry ? getModelOptionsForProvider(aiModelRegistry, aiProvider) : []),
+    [aiModelRegistry, aiProvider]
+  );
+
+  useEffect(() => {
+    if (modelOptions.length === 0) return;
+    if (!selectedModel || !modelOptions.includes(selectedModel)) {
+      const next = modelOptions[0];
+      saveSettingsHook(aiProvider === "gemini" ? { geminiModel: next } : { nvidiaModel: next });
+    }
+  }, [modelOptions, selectedModel, aiProvider, saveSettingsHook]);
   const secondOpinionModel = aiModelRegistry
     ? pickModelForTask("second-opinion", aiModelRegistry)
     : null;
@@ -690,6 +701,20 @@ export default function AiAssistant() {
     } finally {
       setTestingModels(false);
     }
+  };
+
+  const resetModelRegistry = async () => {
+    try {
+      localStorage.removeItem(AI_MODEL_REGISTRY_CACHE_KEY);
+    } catch {
+      // ignore storage errors
+    }
+    setAiModelRegistry(null);
+    const registry = await loadAiModelRegistry({
+      geminiApiKey: settings.geminiApiKey || "",
+      nvidiaApiKey: settings.nvidiaApiKey || "",
+    });
+    setAiModelRegistry(registry);
   };
 
   useEffect(() => {
@@ -1587,6 +1612,15 @@ export default function AiAssistant() {
                 disabled={testingModels}
               >
                 <FlaskConical className={`w-4 h-4 ${testingModels ? "animate-spin" : ""}`} />
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-9 w-9 shrink-0"
+                onClick={() => { void resetModelRegistry(); }}
+                aria-label="Resetar cache de modelos"
+              >
+                <RotateCcw className="w-4 h-4" />
               </Button>
             </>
           )}
