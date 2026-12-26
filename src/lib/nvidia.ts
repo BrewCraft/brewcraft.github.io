@@ -63,6 +63,27 @@ export interface ChatResponse {
   isFallback: boolean;
 }
 
+export async function fetchModels(apiKey: string): Promise<string[]> {
+  const baseUrl = getNvidiaBaseUrl();
+
+  if (!apiKey) return [];
+
+  try {
+    const response = await fetch(`${baseUrl}/models`, {
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+      },
+    });
+
+    if (!response.ok) return [];
+
+    const data = await response.json();
+    return data.data?.map((m: { id?: unknown }) => m.id).filter((id: unknown): id is string => typeof id === "string") || [];
+  } catch {
+    return [];
+  }
+}
+
 export class NvidiaService {
   private apiKey: string;
   private modelName: string;
@@ -89,8 +110,9 @@ export class NvidiaService {
   }
 
   private buildMessages(messages: Message[], context?: unknown): Array<{ role: string; content: string }> {
-    const mapped = messages.map((message, index) => {
-      const isLastMessage = index === messages.length - 1;
+    const recentMessages = messages.slice(-12);
+    const mapped = recentMessages.map((message, index) => {
+      const isLastMessage = index === recentMessages.length - 1;
       let text = message.content ?? "";
       
       if (isLastMessage && context !== undefined && context !== null && message.role === "user") {
@@ -374,23 +396,6 @@ export class NvidiaService {
   }
 
   static async fetchModels(apiKey: string): Promise<string[]> {
-    const baseUrl = getNvidiaBaseUrl();
-
-    if (!apiKey) return [];
-    
-    try {
-      const response = await fetch(`${baseUrl}/models`, {
-        headers: {
-          "Authorization": `Bearer ${apiKey}`,
-        },
-      });
-      
-      if (!response.ok) return [];
-      
-      const data = await response.json();
-      return data.data?.map((m: { id?: unknown }) => m.id).filter((id: unknown): id is string => typeof id === "string") || [];
-    } catch {
-      return [];
-    }
+    return fetchModels(apiKey);
   }
 }

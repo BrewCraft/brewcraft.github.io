@@ -119,10 +119,15 @@ export interface ChatResponse {
 // ---- Rate-limit safeguards (shared by every Gemini text request) ----
 export const GEMINI_LIMITS = {
   maxRequestsPerMinute: 10,
-  minIntervalMs: 3000,
+  minIntervalMs: 800,
   maxAttemptsPerMessage: 3,
   defaultCooldownMs: 60000,
 } as const;
+
+export const isFlashGeminiModel = (modelName?: string | null): boolean => {
+  if (!modelName) return false;
+  return modelName.includes("-flash");
+};
 
 export class GeminiRateLimitError extends Error {
   waitMs: number;
@@ -188,19 +193,24 @@ export class GeminiService {
     this.ai = new GoogleGenAI({ apiKey });
   }
 
-  private getRequestConfig(signal?: AbortSignal): GenerateContentConfig {
-    return {
+  private getRequestConfig(signal?: AbortSignal, model?: string): GenerateContentConfig {
+    const config: GenerateContentConfig = {
       abortSignal: signal,
       systemInstruction: buildBrewCraftSystemPrompt(),
     };
+    if (isFlashGeminiModel(model)) {
+      config.thinkingConfig = { thinkingBudget: 0 };
+    }
+    return config;
   }
 
   private buildContents(messages: Message[], context?: unknown, modelName?: string): Content[] {
     const supportsMultimodal = modelName ? supportsImages(modelName) : false;
-    return messages.map((message, index) => {
+    const recentMessages = messages.slice(-12);
+    return recentMessages.map((message, index) => {
       const role = message.role === "system" ? "user" : message.role === "model" ? "model" : "user";
       const parts: Part[] = [];
-      const isLastMessage = index === messages.length - 1;
+      const isLastMessage = index === recentMessages.length - 1;
 
       let text = message.content ?? "";
       if (isLastMessage && context !== undefined && context !== null && message.role === "user") {
@@ -354,7 +364,7 @@ export class GeminiService {
   async chat(messages: Message[], context?: unknown, signal?: AbortSignal): Promise<ChatResponse> {
     try {
       const { result, modelUsed } = await this.run((model) =>
-        this.ai.models.generateContent({ model, contents: this.buildContents(messages, context, model), config: this.getRequestConfig(signal) }),
+        this.ai.models.generateContent({ model, contents: this.buildContents(messages, context, model), config: this.getRequestConfig(signal, model) }),
       );
       return { text: result.text?.trim() || "", modelUsed, isFallback: modelUsed !== this.modelName };
     } catch (error) {
@@ -366,7 +376,7 @@ export class GeminiService {
 
   async chatStream(messages: Message[], context?: unknown, signal?: AbortSignal) {
     const { result, modelUsed } = await this.run((model) =>
-      this.ai.models.generateContentStream({ model, contents: this.buildContents(messages, context, model), config: this.getRequestConfig(signal) }),
+      this.ai.models.generateContentStream({ model, contents: this.buildContents(messages, context, model), config: this.getRequestConfig(signal, model) }),
     );
     return { stream: result, modelUsed, isFallback: modelUsed !== this.modelName };
   }

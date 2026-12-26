@@ -24,6 +24,7 @@ import {
   XCircle,
   Eye,
   EyeOff,
+  RefreshCw,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -40,6 +41,7 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { GeminiService, geminiLimiter, type Message, GEMINI_3_LIVE_MODELS, GEMINI_3_FALLBACK_MODELS, DEFAULT_GEMINI_3_MODEL, supportsImages } from "@/lib/gemini";
 import { NvidiaService, NVIDIA_MODEL_LABELS, NVIDIA_KNOWN_MODELS, DEFAULT_NVIDIA_MODEL, NVIDIA_PROXY_AVAILABLE, NVIDIA_UNAVAILABLE_MESSAGE, type NvidiaModelType } from "@/lib/nvidia";
+import { loadModelCatalog, selectModelFromCatalog, type ModelCatalog } from "@/lib/model-catalog";
 import { useGeminiLive } from "@/hooks/use-gemini-live";
 import { prepareCopilotTurn, proposeRecipeCreate, proposeRecipeUpdate, proposeInventoryAdd, applyProposal, executeCalculator, extractJsonObject, shouldAllowCopilotMutation, proposeDuplicateRecipe, proposeDeleteRecipe, proposeScaleRecipe, proposeCreateBatch, proposeUpdateBatch, proposeCompleteBatch, proposeDeleteBatch, proposeUpdateInventory, proposeDeductInventory, proposeDeleteInventory, proposeCreateProfile, proposeUpdateProfile, proposeDeleteProfile, proposeTimerAction, proposeNavigate, type Proposal } from "@/lib/ai-copilot";
 import { MarkdownContent } from "@/components/MarkdownContent";
@@ -458,8 +460,8 @@ const ModelSelector: React.FC<{
   model: string;
   onChange: (model: string) => void;
   provider: "gemini" | "nvidia";
-}> = ({ model, onChange, provider }) => {
-  const options = provider === "gemini" ? GEMINI_MODEL_OPTIONS : NVIDIA_KNOWN_MODELS;
+  options: readonly string[];
+}> = ({ model, onChange, provider, options }) => {
   const renderIcon = (sizeClass: string) =>
     provider === "gemini" ? (
       <GeminiProviderIcon className={`${sizeClass} shrink-0`} />
@@ -580,6 +582,45 @@ export default function AiAssistant() {
   const selectedModel = aiProvider === "gemini"
     ? (settings.geminiModel || DEFAULT_GEMINI_3_MODEL)
     : (settings.nvidiaModel || DEFAULT_NVIDIA_MODEL);
+
+  const [modelCatalog, setModelCatalog] = useState<ModelCatalog | null>(null);
+  const [refreshingModels, setRefreshingModels] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    loadModelCatalog({
+      geminiApiKey: settings.geminiApiKey || "",
+      nvidiaApiKey: settings.nvidiaApiKey || "",
+    })
+      .then((catalog) => { if (!cancelled) setModelCatalog(catalog); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [settings.geminiApiKey, settings.nvidiaApiKey]);
+
+  const refreshModelCatalog = useCallback(async () => {
+    setRefreshingModels(true);
+    try {
+      const catalog = await loadModelCatalog({
+        force: true,
+        geminiApiKey: settings.geminiApiKey || "",
+        nvidiaApiKey: settings.nvidiaApiKey || "",
+      });
+      setModelCatalog(catalog);
+    } finally {
+      setRefreshingModels(false);
+    }
+  }, [settings.geminiApiKey, settings.nvidiaApiKey]);
+
+  useEffect(() => {
+    if (!modelCatalog) return;
+    const list = modelCatalog[aiProvider];
+    if (list.length === 0) return;
+    if (selectedModel && list.includes(selectedModel)) return;
+    const next = selectModelFromCatalog(modelCatalog, aiProvider, selectedModel ?? undefined);
+    if (next) {
+      saveSettingsHook(aiProvider === "gemini" ? { geminiModel: next } : { nvidiaModel: next });
+    }
+  }, [modelCatalog, selectedModel, aiProvider, saveSettingsHook]);
 
   const live = useGeminiLive({
     apiKey: aiProvider === "gemini" ? (apiKey || "") : "",
@@ -1438,11 +1479,26 @@ export default function AiAssistant() {
           </div>
         </div>
         <div className="flex w-full flex-row flex-wrap gap-2 md:w-auto md:flex-nowrap">
-          {(aiProvider === "gemini" || NVIDIA_PROXY_AVAILABLE) && <ModelSelector
-            model={selectedModel}
-            onChange={(m) => saveSettingsHook(aiProvider === "gemini" ? { geminiModel: m } : { nvidiaModel: m })}
-            provider={aiProvider}
-          />}
+          {(aiProvider === "gemini" || NVIDIA_PROXY_AVAILABLE) && (
+            <>
+              <ModelSelector
+                model={selectedModel}
+                onChange={(m) => saveSettingsHook(aiProvider === "gemini" ? { geminiModel: m } : { nvidiaModel: m })}
+                provider={aiProvider}
+                options={aiProvider === "gemini" ? (modelCatalog?.gemini ?? GEMINI_MODEL_OPTIONS) : (modelCatalog?.nvidia ?? NVIDIA_KNOWN_MODELS)}
+              />
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-9 w-9 shrink-0"
+                onClick={() => { void refreshModelCatalog(); }}
+                aria-label="Atualizar lista de modelos"
+                disabled={refreshingModels}
+              >
+                <RefreshCw className={`w-4 h-4 ${refreshingModels ? "animate-spin" : ""}`} />
+              </Button>
+            </>
+          )}
           {apiKey && (aiProvider === "gemini" || NVIDIA_PROXY_AVAILABLE) && (
             <KeyManagementButton
               apiKey={apiKey}
