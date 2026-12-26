@@ -1,3 +1,5 @@
+import { getNvidiaBaseUrl } from "./nvidia";
+
 export type AIModelProvider = "gemini" | "nvidia";
 
 export type AIModelCapability =
@@ -57,7 +59,6 @@ export interface AIModelRegistry {
 export const AI_MODEL_REGISTRY_CACHE_KEY = "brewcraft-ai-model-registry";
 
 const DEFAULT_GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta";
-const DEFAULT_NVIDIA_BASE_URL = "https://integrate.api.nvidia.com/v1";
 const VALIDATION_PROMPT = "teste de conectividade";
 const VALIDATION_MAX_OUTPUT_TOKENS = 128;
 
@@ -148,9 +149,19 @@ export async function fetchGeminiModelList(apiKey: string, fetchImpl?: typeof fe
   return parseGeminiModelList(payload);
 }
 
+function getNvidiaBaseUrlOrNull(): string | null {
+  try {
+    return getNvidiaBaseUrl();
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchNvidiaModelList(apiKey: string, fetchImpl?: typeof fetch): Promise<string[]> {
   if (!apiKey) throw new Error("Chave da API NVIDIA não configurada");
-  const response = await (fetchImpl ?? fetch)(`${DEFAULT_NVIDIA_BASE_URL}/models`, {
+  const baseUrl = getNvidiaBaseUrlOrNull();
+  if (!baseUrl) throw new Error("NVIDIA NIM indisponível: configure VITE_NVIDIA_API_URL (backend HTTPS) ou execute em ambiente de desenvolvimento com o proxy local.");
+  const response = await (fetchImpl ?? fetch)(`${baseUrl}/models`, {
     headers: { Authorization: `Bearer ${apiKey}` },
   });
   if (!response.ok) throw new Error(`Falha ao listar modelos NVIDIA (HTTP ${response.status})`);
@@ -226,10 +237,17 @@ async function requestModelText(model: AIModelInfo, options: ValidateModelOption
   if (!options.apiKey) {
     return { ok: false, status: "unavailable", error: "Chave da API NVIDIA não configurada" };
   }
-  const base = options.baseUrl ?? DEFAULT_NVIDIA_BASE_URL;
+  let base = options.baseUrl ?? null;
+  if (!base) {
+    base = getNvidiaBaseUrlOrNull();
+  }
+  if (!base) {
+    return { ok: false, status: "unavailable", error: "NVIDIA NIM indisponível: configure VITE_NVIDIA_API_URL (backend HTTPS) ou execute em ambiente de desenvolvimento com o proxy local." };
+  }
+  const baseUrl = base;
   let response: Response;
   try {
-    response = await (options.fetchImpl ?? fetch)(`${base}/chat/completions`, {
+    response = await (options.fetchImpl ?? fetch)(`${baseUrl}/chat/completions`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${options.apiKey}` },
       body: JSON.stringify({

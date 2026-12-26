@@ -8,6 +8,7 @@ import {
   parseGeminiModelList,
   parseNvidiaModelList,
   validateModel,
+  fetchNvidiaModelList,
   loadAiModelRegistry,
   runModelValidation,
   readRegistryCache,
@@ -203,6 +204,19 @@ describe("validateModel - NVIDIA", () => {
     });
     assert.ok(!result.ok);
     assert.equal(result.status, "auth_error");
+  });
+});
+
+describe("fetchNvidiaModelList usa a base URL configurada em nvidia.ts", () => {
+  test("a URL de listagem começa com o base do proxy local", async () => {
+    let requestedUrl = "";
+    const fetchImpl = (async (url: string | URL | Request) => {
+      requestedUrl = String(url);
+      return jsonResponse({ data: [{ id: "nvidia/foo" }] });
+    }) as typeof fetch;
+    const list = await fetchNvidiaModelList("k", fetchImpl);
+    assert.deepEqual(list, ["nvidia/foo"]);
+    assert.ok(requestedUrl.includes("/api/nvidia/v1/models"), `URL inesperada: ${requestedUrl}`);
   });
 });
 
