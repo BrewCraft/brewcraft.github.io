@@ -294,7 +294,7 @@ const Sidebar = React.forwardRef<
               aria-pressed={isPinned}
               title={isPinned ? "Desafixar menu" : "Fixar menu"}
               className={cn(
-                "absolute right-2.5 top-2.5 z-30 h-7 w-7 shadow-sm backdrop-blur-sm transition-colors",
+                "absolute right-6 top-2.5 z-30 h-7 w-7 shadow-sm backdrop-blur-sm transition-colors",
                 isPinned
                   ? "bg-primary/15 text-primary hover:bg-primary/25 hover:text-primary"
                   : "bg-background/80 text-muted-foreground hover:bg-muted hover:text-foreground",
