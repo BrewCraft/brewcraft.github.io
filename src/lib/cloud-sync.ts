@@ -695,6 +695,7 @@ export async function getCloudOAuthUrl(provider: CloudProvider, redirectUri: str
 
   if (provider === "dropbox") {
     params.set("token_access_type", "offline");
+    params.set("force_reapprove", "true");
     return `https://www.dropbox.com/oauth2/authorize?${params.toString()}`;
   }
 
@@ -1113,6 +1114,7 @@ function buildAuthUrlForProvider(provider: CloudProvider, challenge: string, sta
   if (provider === "dropbox") {
     params.set("scope", "files.content.write files.content.read account_info.read");
     params.set("token_access_type", "offline");
+    params.set("force_reapprove", "true");
     return `https://www.dropbox.com/oauth2/authorize?${params.toString()}`;
   }
 

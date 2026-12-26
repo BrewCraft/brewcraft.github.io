@@ -199,6 +199,9 @@ export default {
     }
 
     if (request.url.endsWith("/oauth/start")) {
+      if (!env.GOOGLE_CLIENT_ID) {
+        return jsonResponse({ ok: false, error: "GOOGLE_CLIENT_ID is not configured" }, null, 500);
+      }
       const body = await parseJsonRequest<{ redirectUri?: string; origin?: string }>(request);
       const redirectUri = body?.redirectUri ?? getDefaultRedirectUri(env);
 
