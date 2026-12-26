@@ -93,6 +93,11 @@ const NvidiaProviderIcon: React.FC<{ className?: string }> = ({ className = "w-5
   <img src={nvidiaLogo} alt="NVIDIA" className={`${className} object-contain`} />
 );
 
+function normalizeModelId(id: string): string {
+  return id.trim().replace(/^models\//, "");
+}
+
+
 type AiAction = {
   action: "ADD_INVENTORY" | "CREATE_RECIPE" | "UPDATE_RECIPE" | "UPDATE_SETTING";
   payload: Record<string, unknown>;
@@ -481,14 +486,17 @@ const ModelSelector: React.FC<{
           </div>
         </SelectTrigger>
         <SelectContent align="end" className="max-h-72">
-          {options.map((m) => (
+          {options.map((raw) => {
+            const m = normalizeModelId(raw);
+            return (
             <SelectItem key={m} value={m} className="text-xs py-2 cursor-pointer">
               <div className="flex items-center gap-2">
                 {renderIcon("w-3.5 h-3.5")}
                 <span>{MODEL_LABELS[m] || m}</span>
               </div>
             </SelectItem>
-          ))}
+            );
+          })}
         </SelectContent>
       </Select>
     </div>
@@ -616,8 +624,8 @@ export default function AiAssistant() {
     ? (settings.geminiApiKey || "")
     : settings.nvidiaApiKey;
   const selectedModel = aiProvider === "gemini"
-    ? (settings.geminiModel || DEFAULT_GEMINI_3_MODEL)
-    : (settings.nvidiaModel || DEFAULT_NVIDIA_MODEL);
+    ? normalizeModelId(settings.geminiModel || DEFAULT_GEMINI_3_MODEL)
+    : normalizeModelId(settings.nvidiaModel || DEFAULT_NVIDIA_MODEL);
 
   const [modelCatalog, setModelCatalog] = useState<ModelCatalog | null>(null);
   const [refreshingModels, setRefreshingModels] = useState(false);
@@ -653,9 +661,12 @@ export default function AiAssistant() {
 
   useEffect(() => {
     if (modelOptions.length === 0) return;
-    if (!selectedModel || !modelOptions.includes(selectedModel)) {
-      const next = modelOptions[0];
-      saveSettingsHook(aiProvider === "gemini" ? { geminiModel: next } : { nvidiaModel: next });
+    const normalizedOptions = modelOptions.map((m) => normalizeModelId(m));
+    if (!selectedModel || !normalizedOptions.includes(selectedModel)) {
+      const next = normalizedOptions[0];
+      if (next) {
+        saveSettingsHook(aiProvider === "gemini" ? { geminiModel: next } : { nvidiaModel: next });
+      }
     }
   }, [modelOptions, selectedModel, aiProvider, saveSettingsHook]);
   const secondOpinionModel = aiModelRegistry
@@ -718,15 +729,17 @@ export default function AiAssistant() {
   };
 
   useEffect(() => {
-    if (!modelCatalog) return;
-    const list = modelCatalog[aiProvider];
-    if (list.length === 0) return;
+    if (!modelCatalog || modelOptions.length === 0) return;
+    const list = modelCatalog[aiProvider].map((m) => normalizeModelId(m));
     if (selectedModel && list.includes(selectedModel)) return;
     const next = selectModelFromCatalog(modelCatalog, aiProvider, selectedModel ?? undefined);
     if (next) {
-      saveSettingsHook(aiProvider === "gemini" ? { geminiModel: next } : { nvidiaModel: next });
+      const normalized = normalizeModelId(next);
+      if (list.includes(normalized)) {
+        saveSettingsHook(aiProvider === "gemini" ? { geminiModel: normalized } : { nvidiaModel: normalized });
+      }
     }
-  }, [modelCatalog, selectedModel, aiProvider, saveSettingsHook]);
+  }, [modelCatalog, selectedModel, aiProvider, modelOptions, saveSettingsHook]);
 
   const live = useGeminiLive({
     apiKey: aiProvider === "gemini" ? (apiKey || "") : "",

@@ -102,9 +102,17 @@ export async function loadModelCatalog(options: ModelCatalogOptions = {}): Promi
   return catalog;
 }
 
+export function normalizeCatalogModelId(id: string): string {
+  return id.trim().replace(/^models\//, "");
+}
+
 export function selectModelFromCatalog(catalog: ModelCatalog, provider: CloudProviderId, currentModel?: string): string | null {
   const list = catalog[provider];
-  if (currentModel && list.includes(currentModel)) return currentModel;
+  const current = currentModel ? normalizeCatalogModelId(currentModel) : undefined;
+  if (current) {
+    const match = list.find((m) => normalizeCatalogModelId(m) === current);
+    if (match) return match;
+  }
   if (provider === "gemini") {
     const flash = list.filter((m) => m.includes("-flash"));
     if (flash.length > 0) return flash[0];

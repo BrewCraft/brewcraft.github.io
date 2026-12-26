@@ -1,4 +1,5 @@
 import { getNvidiaBaseUrl } from "./nvidia";
+import { buildBrewCraftSystemPrompt } from "./ai-copilot";
 
 export type AIModelProvider = "gemini" | "nvidia";
 
@@ -259,8 +260,12 @@ async function requestModelText(model: AIModelInfo, options: ValidateModelOption
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${options.apiKey}` },
       body: JSON.stringify({
         model: model.id,
-        messages: [{ role: "user", content: options.prompt ?? VALIDATION_PROMPT }],
-        max_tokens: VALIDATION_MAX_OUTPUT_TOKENS,
+        messages: [
+          { role: "system", content: buildBrewCraftSystemPrompt() },
+          { role: "user", content: options.prompt ?? VALIDATION_PROMPT },
+        ],
+        temperature: 0.7,
+        max_tokens: 4096,
         stream: false,
       }),
     });
