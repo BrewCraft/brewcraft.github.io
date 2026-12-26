@@ -116,7 +116,7 @@ function mockFetchRemote(initialRemotePayload: Record<string, unknown> | null) {
   };
 }
 
-describe("Sincronização automática em nuvem (Google Drive / Dropbox / OneDrive)", () => {
+describe("Sincronização automática em nuvem (Google Drive / Dropbox)", () => {
   beforeEach(() => {
     memoryStore.clear();
     dispatchedEvents.length = 0;

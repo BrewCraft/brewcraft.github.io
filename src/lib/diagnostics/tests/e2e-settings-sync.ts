@@ -102,7 +102,7 @@ export const e2eSettingsSyncTests = [
               tabsFound++;
               addLog({ level: "info", message: `Botão "${name}" clicado` });
             }
-          } catch { }
+          } catch { /* noop */ }
         }
 
         if (tabsFound === 0) {
@@ -150,7 +150,7 @@ export const e2eSettingsSyncTests = [
               found++;
               addLog({ level: "info", message: `Campo "${check.name}" encontrado` });
             }
-          } catch { }
+          } catch { /* noop */ }
         }
 
         if (found === 0) {
@@ -183,7 +183,7 @@ export const e2eSettingsSyncTests = [
 
         const bodyText = await page.evaluate(() => document.body.innerText);
         const hasSyncStatus = /conectad|sincroniz|sync|status|provedor|provider/i.test(bodyText);
-        const hasProviders = /dropbox|google|drive|onedrive|mock/i.test(bodyText);
+        const hasProviders = /dropbox|google|drive|mock/i.test(bodyText);
 
         if (!hasSyncStatus) {
           addLog({ level: "warn", message: "Indicadores de status de sync não visíveis" });
@@ -225,7 +225,6 @@ export const e2eSettingsSyncTests = [
           url.includes('dropboxapi.com') ||
           url.includes('api.dropbox.com') ||
           url.includes('graph.microsoft.com') ||
-          url.includes('onedrive.com') ||
           url.includes('oauth2') ||
           url.includes('auth')) {
           externalRequests.push(url);
@@ -242,7 +241,7 @@ export const e2eSettingsSyncTests = [
         try {
           await syncButtons.nth(i).click({ timeout: 3000 });
           await page.waitForTimeout(500);
-        } catch { }
+        } catch { /* noop */ }
       }
 
       return externalRequests.length === 0;

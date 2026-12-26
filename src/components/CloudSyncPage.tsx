@@ -257,7 +257,7 @@ export default function CloudSyncPage() {
       <div>
         <h1 className="text-3xl font-bold text-foreground">Nuvem e sincronização</h1>
         <p className="text-muted-foreground">
-          Sincronização automática em tempo real entre seus dispositivos (computador e celular) via Dropbox, Google Drive ou OneDrive.
+          Sincronização automática em tempo real entre seus dispositivos (computador e celular) via Dropbox ou Google Drive.
         </p>
       </div>
 
@@ -329,7 +329,7 @@ export default function CloudSyncPage() {
             <Cloud className="h-5 w-5 text-accent" />
             Provedores de nuvem
           </CardTitle>
-          <CardDescription>Conecte diretamente ao Dropbox, Google Drive ou OneDrive sem servidor próprio.</CardDescription>
+          <CardDescription>Conecte diretamente ao Dropbox ou Google Drive sem servidor próprio.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-5">
           <div className="grid gap-3 md:grid-cols-3">

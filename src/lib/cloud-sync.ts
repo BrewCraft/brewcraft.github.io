@@ -36,7 +36,7 @@ type EncryptedAiKeys = {
   passwordHash: string;
 };
 
-export type CloudProvider = "dropbox" | "google-drive" | "onedrive";
+export type CloudProvider = "dropbox" | "google-drive";
 export type CloudSyncPhase = "idle" | "syncing" | "synced" | "offline" | "error";
 
 export type CloudSyncUiState = {
@@ -146,13 +146,12 @@ export const defaultCloudSyncConfig: CloudSyncConfig = {
 export const cloudProviderLabels: Record<CloudProvider, string> = {
   dropbox: "Dropbox",
   "google-drive": "Google Drive",
-  onedrive: "OneDrive",
 };
 
-export const supportedCloudProviders: CloudProvider[] = ["dropbox", "google-drive", "onedrive"];
+export const supportedCloudProviders: CloudProvider[] = ["dropbox", "google-drive"];
 
 function normalizeCloudProvider(provider?: string | null, fallback: CloudProvider = "dropbox"): CloudProvider {
-  if (provider === "dropbox" || provider === "google-drive" || provider === "onedrive") {
+  if (provider === "dropbox" || provider === "google-drive") {
     return provider;
   }
   return fallback;
@@ -161,7 +160,7 @@ function normalizeCloudProvider(provider?: string | null, fallback: CloudProvide
 export function getActiveCloudProvider(): CloudProvider {
   try {
     const raw = localStorage.getItem(ACTIVE_PROVIDER_KEY);
-    if (raw === "dropbox" || raw === "google-drive" || raw === "onedrive") {
+    if (raw === "dropbox" || raw === "google-drive") {
       return raw;
     }
   } catch {
@@ -262,17 +261,16 @@ function getRedirectUri() {
 }
 
 function getProviderEnvName(provider: CloudProvider) {
-  return provider === "dropbox" ? "DROPBOX" : provider === "google-drive" ? "GOOGLE" : "ONEDRIVE";
+  return provider === "dropbox" ? "DROPBOX" : "GOOGLE";
 }
 
 function getProviderClientId(provider: CloudProvider) {
-  if (provider === "dropbox") {
-    return normalizeCloudClientId(import.meta.env.VITE_DROPBOX_CLIENT_ID);
+  switch (provider) {
+    case "dropbox":
+      return normalizeCloudClientId(import.meta.env.VITE_DROPBOX_CLIENT_ID);
+    case "google-drive":
+      return normalizeCloudClientId(import.meta.env.VITE_GOOGLE_CLIENT_ID);
   }
-  if (provider === "google-drive") {
-    return normalizeCloudClientId(import.meta.env.VITE_GOOGLE_CLIENT_ID);
-  }
-  return normalizeCloudClientId(import.meta.env.VITE_ONEDRIVE_CLIENT_ID);
 }
 
 export function normalizeCloudClientId(value: unknown): string {
@@ -706,9 +704,6 @@ export async function getCloudOAuthUrl(provider: CloudProvider, redirectUri: str
     params.set("prompt", "consent");
     return `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
   }
-
-  params.set("response_mode", "query");
-  return `https://login.microsoftonline.com/common/oauth2/v2.0/authorize?${params.toString()}`;
 }
 
 export async function openCloudAuth(provider: CloudProvider) {
@@ -793,10 +788,6 @@ const providerRequestMeta = {
   "google-drive": {
     tokenUrl: "https://oauth2.googleapis.com/token",
     userInfoUrl: "https://www.googleapis.com/oauth2/v3/userinfo",
-  },
-  onedrive: {
-    tokenUrl: "https://login.microsoftonline.com/common/oauth2/v2.0/token",
-    userInfoUrl: "https://graph.microsoft.com/v1.0/me",
   },
 } as const;
 
@@ -948,13 +939,6 @@ async function fetchProviderAccountName(provider: CloudProvider, accessToken: st
     const result = await response.json().catch(() => ({})) as { name?: string; email?: string };
     return result.name || result.email || "Conta Google";
   }
-
-  const response = await fetch(providerRequestMeta.onedrive.userInfoUrl, {
-    headers: { Authorization: `Bearer ${accessToken}` },
-  });
-  if (!response.ok) return null;
-  const result = await response.json().catch(() => ({})) as { displayName?: string; userPrincipalName?: string };
-  return result.displayName || result.userPrincipalName || "Conta OneDrive";
 }
 
 async function refreshProviderToken(provider: CloudProvider, refreshToken: string): Promise<ProviderSession> {
@@ -1122,10 +1106,6 @@ function buildAuthUrlForProvider(provider: CloudProvider, challenge: string, sta
     params.set("prompt", "consent");
     return `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
   }
-
-  params.set("scope", "Files.ReadWrite offline_access User.Read");
-  params.set("response_mode", "query");
-  return `https://login.microsoftonline.com/common/oauth2/v2.0/authorize?${params.toString()}`;
 }
 
 async function startProviderAuth(provider: CloudProvider) {
@@ -1567,38 +1547,6 @@ async function ensureDropboxFolder(folderPath: string, token: string) {
   }
 }
 
-async function ensureOneDriveFolder(folderName: string, token: string) {
-  if (!folderName.trim()) return;
-
-  const response = await fetch("https://graph.microsoft.com/v1.0/me/drive/root/children", {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-
-  if (!response.ok) {
-    const text = await response.text();
-    throw new Error(`Não foi possível acessar a pasta raiz do OneDrive: ${text.slice(0, 200)}`);
-  }
-
-  const data = await response.json().catch(() => ({})) as { value?: Array<{ name?: string; id?: string; folder?: Record<string, unknown> }> };
-  const folder = data.value?.find((entry) => entry.name === folderName && Boolean(entry.folder));
-  if (folder?.id) return folder.id;
-
-  const createResponse = await fetch("https://graph.microsoft.com/v1.0/me/drive/root/children", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ name: folderName, folder: {} }),
-  });
-
-  if (!createResponse.ok) {
-    const text = await createResponse.text();
-    throw new Error(`Não foi possível criar a pasta do OneDrive: ${text.slice(0, 200)}`);
-  }
-}
-
-
 async function readRemoteFile(config: CloudSyncConfig, forceFreshToken = false): Promise<string | null> {
   if (!config.enabled) {
     throw new Error("Ative a sincronização antes de consultar a nuvem.");
@@ -1664,23 +1612,6 @@ async function readRemoteFile(config: CloudSyncConfig, forceFreshToken = false):
 
     return await response.text();
   }
-
-  const encodedPath = getRemotePath(config).split("/").map((segment) => encodeURIComponent(segment)).join("/");
-  const response = await fetch(`https://graph.microsoft.com/v1.0/me/drive/root:/${encodedPath}:/content`, {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-
-  if (response.status === 401 && !forceFreshToken) {
-    return readRemoteFile(config, true);
-  }
-
-  if (response.status === 404) return null;
-
-  if (!response.ok) {
-    throw new Error(`Erro ao ler arquivo no OneDrive: ${response.status} ${await response.text()}`);
-  }
-
-  return await response.text();
 }
 
 async function writeRemoteFile(config: CloudSyncConfig, content: string, forceFreshToken = false) {
@@ -1780,24 +1711,6 @@ async function writeRemoteFile(config: CloudSyncConfig, content: string, forceFr
       throw new Error(`Erro ao gravar no Google Drive: ${response.status} ${text.slice(0, 200)}`);
     }
     return;
-  }
-
-  await ensureOneDriveFolder(config.folder, token);
-  const encodedPath = getRemotePath(config).split("/").map((segment) => encodeURIComponent(segment)).join("/");
-  const response = await fetch(`https://graph.microsoft.com/v1.0/me/drive/root:/${encodedPath}:/content`, {
-    method: "PUT",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json",
-    },
-    body: content,
-  });
-  if (response.status === 401 && !forceFreshToken) {
-    return writeRemoteFile(config, content, true);
-  }
-  if (!response.ok) {
-    const text = await response.text();
-    throw new Error(`Erro ao gravar no OneDrive: ${response.status} ${text.slice(0, 200)}`);
   }
 }
 
@@ -2474,20 +2387,6 @@ async function listAiChatFiles(config: CloudSyncConfig): Promise<Array<{ id: str
         modifiedTime: file.modifiedTime,
       }));
   }
-
-  const response = await fetch("https://graph.microsoft.com/v1.0/me/drive/root/children", {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-
-  if (!response.ok) return [];
-  const data = await response.json().catch(() => ({})) as { value?: Array<{ name?: string; lastModifiedDateTime?: string }> };
-  return (data.value ?? [])
-    .filter((file) => /^ai-chat-.*\.json$/i.test(file.name ?? ""))
-    .map((file) => ({
-      id: (file.name ?? "").replace(/^ai-chat-/, "").replace(/\.json$/i, ""),
-      name: file.name ?? "ai-chat.json",
-      modifiedTime: file.lastModifiedDateTime,
-    }));
 }
 
 export async function syncAiChats(provider: CloudProvider = readCloudSyncConfig().provider) {

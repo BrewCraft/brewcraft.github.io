@@ -66,7 +66,7 @@ export const syncTests: TestDefinition[] = [
     prerequisites: [],
     isolated: true,
     run: async () => {
-      const expected: CloudProvider[] = ["dropbox", "google-drive", "onedrive"];
+      const expected: CloudProvider[] = ["dropbox", "google-drive"];
       const missing = expected.filter((provider) => !supportedCloudProviders.includes(provider));
       return result(syncTests[1], missing.length === 0, missing.length ? `Provedores ausentes: ${missing.join(", ")}.` : `${supportedCloudProviders.length} provedores declarados; nenhuma conexão foi aberta.`);
     },
