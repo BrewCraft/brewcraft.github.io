@@ -10,6 +10,7 @@ import {
 } from "@/lib/fermentation-ingestion";
 import { cloudProviderLabels, initAutoCloudSync, useCloudSyncStatus } from "@/lib/cloud-sync";
 import { initDeviceBridges } from "@/lib/device-bridge-client";
+import { initSpotlightGlow } from "@/lib/spotlight-glow";
 
 interface LayoutProps {
   children: ReactNode;
@@ -18,6 +19,10 @@ interface LayoutProps {
 export default function Layout({ children }: LayoutProps) {
   const location = useLocation();
   const syncStatus = useCloudSyncStatus();
+
+  useEffect(() => {
+    return initSpotlightGlow();
+  }, []);
 
   useEffect(() => {
     if (location.pathname === "/diagnostics") return;

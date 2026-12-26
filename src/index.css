@@ -168,7 +168,74 @@ All colors MUST be HSL.
   }
 }
 
+@layer components {
+  [data-sidebar="menu-button"],
+  [data-glow="true"],
+  .glow-border,
+  [data-glow-card="true"] {
+    position: relative;
+  }
+
+  [data-sidebar="menu-button"]::before,
+  [data-glow="true"]::before,
+  .glow-border::before,
+  [data-glow-card="true"]::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    padding: 1.5px;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 200ms ease;
+    background: radial-gradient(
+      var(--glow-radius, 120px) circle at var(--glow-x, 50%) var(--glow-y, 50%),
+      hsl(var(--primary) / 0.85),
+      hsl(var(--primary-glow) / 0.4) 42%,
+      transparent 74%
+    );
+    -webkit-mask:
+      linear-gradient(#fff 0 0) content-box,
+      linear-gradient(#fff 0 0);
+    -webkit-mask-composite: xor;
+    mask:
+      linear-gradient(#fff 0 0) content-box,
+      linear-gradient(#fff 0 0);
+    mask-composite: exclude;
+    z-index: 2;
+  }
+
+  .dark [data-sidebar="menu-button"]::before,
+  .dark [data-glow="true"]::before,
+  .dark .glow-border::before,
+  .dark [data-glow-card="true"]::before {
+    background: radial-gradient(
+      var(--glow-radius, 120px) circle at var(--glow-x, 50%) var(--glow-y, 50%),
+      hsl(var(--primary-glow) / 0.95),
+      hsl(var(--primary) / 0.5) 42%,
+      transparent 74%
+    );
+  }
+
+  [data-glow-card="true"]::before {
+    --glow-radius: 220px;
+  }
+
+  [data-sidebar="menu-button"][data-glow-active="true"]::before,
+  [data-glow="true"][data-glow-active="true"]::before,
+  .glow-border[data-glow-active="true"]::before,
+  [data-glow-card="true"][data-glow-active="true"]::before {
+    opacity: 1;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  [data-sidebar="menu-button"]::before,
+  [data-glow="true"]::before,
+  .glow-border::before,
+  [data-glow-card="true"]::before {
+    display: none !important;
+  }
   .sidebar,
   [data-sidebar="sidebar"],
   [data-sidebar="rail"],
