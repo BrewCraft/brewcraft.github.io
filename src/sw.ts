@@ -3,6 +3,18 @@
 // Core caching is configured in vite.config.ts workbox section
 // This file is injected into the generated SW
 
+self.addEventListener("activate", (event) => {
+  try {
+    const registration = (self as unknown as { registration?: ServiceWorkerRegistration }).registration;
+    const navigationPreload = registration?.navigationPreload;
+    if (navigationPreload && typeof navigationPreload.disable === "function") {
+      void navigationPreload.disable();
+    }
+  } catch {
+    // navigationPreload is unavailable; nothing to disable.
+  }
+});
+
 self.addEventListener("push", (event) => {
   if (!event.data) return;
 

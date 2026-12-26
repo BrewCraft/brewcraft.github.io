@@ -1546,12 +1546,33 @@ export function getRemotePath(config: CloudSyncConfig) {
   return `/${segments.join("/")}`;
 }
 
-const confirmedDropboxFolders = new Set<string>();
+const DROPBOX_CONFIRMED_FOLDERS_KEY = "brewcraft-dropbox-confirmed-folders";
+
+function readConfirmedDropboxFolders(): Set<string> {
+  try {
+    const raw = localStorage.getItem(DROPBOX_CONFIRMED_FOLDERS_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return new Set();
+    return new Set(parsed.filter((v): v is string => typeof v === "string"));
+  } catch {
+    return new Set();
+  }
+}
+
+function writeConfirmedDropboxFolders(folders: Set<string>): void {
+  try {
+    localStorage.setItem(DROPBOX_CONFIRMED_FOLDERS_KEY, JSON.stringify([...folders]));
+  } catch {
+    // ignore storage errors
+  }
+}
 
 async function ensureDropboxFolder(folderPath: string, token: string) {
   const normalized = normalizeRemotePathSegment(folderPath);
   if (!normalized) return;
-  if (confirmedDropboxFolders.has(normalized)) return;
+  const confirmed = readConfirmedDropboxFolders();
+  if (confirmed.has(normalized)) return;
 
   const response = await fetch("https://api.dropboxapi.com/2/files/create_folder_v2", {
     method: "POST",
@@ -1563,14 +1584,16 @@ async function ensureDropboxFolder(folderPath: string, token: string) {
   });
 
   if (response.status === 409) {
-    confirmedDropboxFolders.add(normalized);
+    confirmed.add(normalized);
+    writeConfirmedDropboxFolders(confirmed);
     return;
   }
   if (!response.ok) {
     const text = await response.text();
     throw new Error(`Não foi possível criar a pasta do Dropbox: ${response.status} ${text.slice(0, 200)}`);
   }
-  confirmedDropboxFolders.add(normalized);
+  confirmed.add(normalized);
+  writeConfirmedDropboxFolders(confirmed);
 }
 
 async function readRemoteFile(config: CloudSyncConfig, forceFreshToken = false): Promise<string | null> {
