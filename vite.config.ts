@@ -123,7 +123,7 @@ export default defineConfig(({ mode }) => {
           cleanupOutdatedCaches: true,
           clientsClaim: true,
           skipWaiting: true,
-          navigationPreload: true,
+          navigationPreload: false,
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           runtimeCaching: [
             { urlPattern: ({ url }) => url.origin === location.origin && url.pathname.startsWith("/assets/"), handler: "CacheFirst", options: { cacheName: "brewcraft-static", expiration: { maxEntries: 200, maxAgeSeconds: 60 * 60 * 24 * 30 }, cacheableResponse: { statuses: [0, 200] } } },

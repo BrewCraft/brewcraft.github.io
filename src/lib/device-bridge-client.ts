@@ -212,6 +212,12 @@ function isBrowserEnvironment(): boolean {
   return typeof window !== "undefined" && window.location.protocol !== "file:";
 }
 
+function isLocalHostEnvironment(): boolean {
+  if (typeof window === "undefined") return false;
+  const hostname = window.location.hostname;
+  return hostname === "localhost" || hostname === "127.0.0.1";
+}
+
 function isStandaloneMode(): boolean {
   return typeof window !== "undefined" && window.location.protocol === "file:";
 }
@@ -235,8 +241,10 @@ export function initDeviceBridges(): () => void {
 
   cleanupFn = registerBrewCraftDeviceBridge();
 
-  for (const endpoint of BRIDGE_ENDPOINTS) {
-    connectBridge(endpoint.kind);
+  if (isLocalHostEnvironment()) {
+    for (const endpoint of BRIDGE_ENDPOINTS) {
+      connectBridge(endpoint.kind);
+    }
   }
 
   return stopDeviceBridges;
