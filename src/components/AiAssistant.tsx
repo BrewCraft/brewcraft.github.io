@@ -1650,6 +1650,17 @@ export default function AiAssistant() {
           </div>
         </div>
         <div className="flex w-full flex-row flex-wrap gap-2 md:w-auto md:flex-nowrap">
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-9 shrink-0 transition-colors whitespace-nowrap"
+            onClick={wakeWord.toggleEnabled}
+            aria-pressed={wakeWord.enabled}
+            title="Ativar/desativar escuta por voz (Ei BrewCraft)"
+          >
+            <Mic className="w-4 h-4 shrink-0" />
+            <span>{wakeWord.listening ? "Ouvindo: Ei BrewCraft" : "Ei BrewCraft"}</span>
+          </Button>
           {(aiProvider === "gemini" || NVIDIA_PROXY_AVAILABLE) && (
             <>
               <ModelSelector
@@ -1701,12 +1712,6 @@ export default function AiAssistant() {
               testing={testingKey}
               showKeySetup={showKeyTutorial}
             />
-          )}
-          <Button variant="outline" size="sm" className="h-9 whitespace-nowrap shrink-0 transition-colors" onClick={wakeWord.toggleEnabled} aria-pressed={wakeWord.enabled}>
-            {wakeWord.listening ? "Ouvindo: Ei BrewCraft" : "Escuta por voz: Ei BrewCraft"}
-          </Button>
-          {wakeWord.listening && (
-            <span className="text-xs text-muted-foreground">Ouvindo BrewCraft...</span>
           )}
           <Button variant="outline" size="sm" className="h-9 whitespace-nowrap shrink-0 transition-colors" onClick={() => setIsHistoryOpen((prev) => !prev)}>
             Histórico

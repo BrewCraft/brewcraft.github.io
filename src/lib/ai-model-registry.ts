@@ -100,42 +100,29 @@ export function getChatReadyModels(registry: AIModelRegistry): AIModelInfo[] {
 }
 
 const SAFE_FALLBACK_MODEL_IDS: Record<AIModelProvider, string[]> = {
-  gemini: ["gemini-flash-latest", "gemini-2.5-flash", "gemini-pro-latest"],
-  nvidia: ["nvidia/nemotron-3.5-lightning-30b-a3b"],
+  gemini: [
+    "gemini-flash-lite-latest",
+    "gemini-3-flash-preview",
+    "gemini-3.1-flash-lite",
+    "gemini-3.5-flash-lite",
+    "gemini-3.6-flash",
+    "gemini-3.7-flash",
+    "gemini-4-helium",
+  ],
+  nvidia: [
+    "nvidia/nemotron-3.5-lightning-30b-a3b",
+    "qwen/qwen4-35b-a3b",
+    "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+    "thinkingmachines/inkling-2-mini",
+  ],
 };
-
-const CURATED_NVIDIA_MODEL_IDS = [
-  "nvidia/nemotron-3.5-lightning-30b-a3b",
-  "moonshotai/kimi-k3.1-pro",
-  "qwen/qwen4-35b-a3b",
-];
-
-const NON_SELECTABLE_STATUSES: ReadonlySet<AIModelStatus> = new Set<AIModelStatus>([
-  "unavailable",
-  "auth_error",
-  "incompatible",
-]);
 
 export function getModelOptionsForProvider(registry: AIModelRegistry | null, provider: AIModelProvider): string[] {
   if (!registry) return [...SAFE_FALLBACK_MODEL_IDS[provider]];
   const providerModels = registry.models.filter((m) => m.provider === provider);
   const ready = providerModels.filter((m) => isChatCapable(m) && m.status === "tested_ok");
   if (ready.length > 0) return ready.map((m) => m.id);
-  if (provider === "nvidia") {
-    const selectable = providerModels.filter((m) => isChatCapable(m) && !NON_SELECTABLE_STATUSES.has(m.status));
-    const byId = new Map<string, AIModelInfo>();
-    for (const m of selectable) byId.set(m.id, m);
-    const options: string[] = [];
-    for (const id of CURATED_NVIDIA_MODEL_IDS) {
-      const model = byId.get(id) ?? selectable.find((m) => m.id.replace(/^nvidia\//, "") === id.replace(/^nvidia\//, ""));
-      if (!model || options.includes(model.id)) continue;
-      options.push(model.id);
-    }
-    if (options.length > 0) return options;
-    return [...SAFE_FALLBACK_MODEL_IDS[provider]];
-  }
-  const discovered = providerModels.filter((m) => isChatCapable(m) && m.status === "discovered");
-  if (discovered.length > 0) return discovered.map((m) => m.id);
   return [...SAFE_FALLBACK_MODEL_IDS[provider]];
 }
 

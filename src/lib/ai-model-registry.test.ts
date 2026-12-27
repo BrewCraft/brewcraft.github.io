@@ -49,6 +49,24 @@ function nvidiaOkResponse() {
   return jsonResponse({ choices: [{ message: { content: "resposta nvidia" } }] });
 }
 
+const GEMINI_CURATED_MODEL_IDS = [
+  "gemini-flash-lite-latest",
+  "gemini-3-flash-preview",
+  "gemini-3.1-flash-lite",
+  "gemini-3.5-flash-lite",
+  "gemini-3.6-flash",
+  "gemini-3.7-flash",
+  "gemini-4-helium",
+];
+
+const NVIDIA_CURATED_MODEL_IDS = [
+  "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "qwen/qwen4-35b-a3b",
+  "nvidia/nemotron-3.5-super-vl-120b-a12b",
+  "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+  "thinkingmachines/inkling-2-mini",
+];
+
 describe("classifyAIModel", () => {
   test("modelo de texto Gemini é chat", () => {
     const model = classifyAIModel("gemini", "gemini-3.6-flash");
@@ -370,67 +388,47 @@ describe("getModelOptionsForProvider", () => {
       updatedAt: Date.now(),
     };
     const options = getModelOptionsForProvider(registry, "gemini");
-    assert.deepEqual(options, ["gemini-2.5-flash"]);
+    assert.deepEqual(options, GEMINI_CURATED_MODEL_IDS);
   });
 
   test("registry sem modelos do provedor retorna fallback seguro", () => {
     const registry = { models: [makeModel("nvidia/x", "nvidia", ["chat"], "discovered")], updatedAt: Date.now() };
-    assert.deepEqual(getModelOptionsForProvider(registry, "gemini"), ["gemini-flash-latest", "gemini-2.5-flash", "gemini-pro-latest"]);
+    assert.deepEqual(getModelOptionsForProvider(registry, "gemini"), GEMINI_CURATED_MODEL_IDS);
   });
 });
 
-describe("getModelOptionsForProvider - curadoria NVIDIA", () => {
-  test("sem tested_ok, lista apenas modelos curados seguros do NVIDIA", () => {
+describe("getModelOptionsForProvider - lista curada definitiva", () => {
+  test("sem tested_ok, retorna a lista curada definitiva (Gemini)", () => {
     const registry = {
       models: [
-        makeModel("nvidia/nemotron-3.5-lightning-30b-a3b", "nvidia", ["chat"], "discovered"),
-        makeModel("nvidia/nemotron-3-ultra-550b-a55b", "nvidia", ["chat"], "discovered"),
-        makeModel("moonshotai/kimi-k3.1-pro", "nvidia", ["chat"], "discovered"),
-        makeModel("qwen/qwen4-35b-a3b", "nvidia", ["chat"], "discovered"),
+        makeModel("gemini-2.5-flash", "gemini", ["chat"], "discovered"),
+        makeModel("imagen-3-pro", "gemini", ["image"], "discovered"),
+        makeModel("gemini-3.6-flash", "gemini", ["chat"], "unavailable"),
       ],
       updatedAt: Date.now(),
     };
-    assert.deepEqual(getModelOptionsForProvider(registry, "nvidia"), [
-      "nvidia/nemotron-3.5-lightning-30b-a3b",
-      "moonshotai/kimi-k3.1-pro",
-      "qwen/qwen4-35b-a3b",
-    ]);
+    assert.deepEqual(getModelOptionsForProvider(registry, "gemini"), GEMINI_CURATED_MODEL_IDS);
   });
 
-  test("modelos NVIDIA com status inválido são excluídos da lista curada", () => {
-    const registry = {
-      models: [
-        makeModel("nvidia/nemotron-3.5-lightning-30b-a3b", "nvidia", ["chat"], "discovered"),
-        makeModel("nvidia/nemotron-3-ultra-550b-a55b", "nvidia", ["chat"], "unavailable"),
-        makeModel("moonshotai/kimi-k3.1-pro", "nvidia", ["chat"], "auth_error"),
-        makeModel("qwen/qwen4-35b-a3b", "nvidia", ["chat"], "discovered"),
-      ],
-      updatedAt: Date.now(),
-    };
-    assert.deepEqual(getModelOptionsForProvider(registry, "nvidia"), [
-      "nvidia/nemotron-3.5-lightning-30b-a3b",
-      "qwen/qwen4-35b-a3b",
-    ]);
-  });
-
-  test("cuando não há tested_ok nem modelos curados no registry, cai para fallback seguro", () => {
+  test("sem tested_ok, retorna a lista curada definitiva (NVIDIA)", () => {
     const registry = {
       models: [
         makeModel("nvidia/nemotron-3-ultra-550b-a55b", "nvidia", ["chat"], "discovered"),
+        makeModel("moonshotai/kimi-k3.1-pro", "nvidia", ["chat"], "discovered"),
       ],
       updatedAt: Date.now(),
     };
-    assert.deepEqual(getModelOptionsForProvider(registry, "nvidia"), ["nvidia/nemotron-3.5-lightning-30b-a3b"]);
+    assert.deepEqual(getModelOptionsForProvider(registry, "nvidia"), NVIDIA_CURATED_MODEL_IDS);
   });
 });
 
 describe("getModelOptionsForProvider - fallback seguro", () => {
   test("registry nula retorna lista mínima segura (Gemini)", () => {
-    assert.deepEqual(getModelOptionsForProvider(null, "gemini"), ["gemini-flash-latest", "gemini-2.5-flash", "gemini-pro-latest"]);
+    assert.deepEqual(getModelOptionsForProvider(null, "gemini"), GEMINI_CURATED_MODEL_IDS);
   });
 
   test("registry nula retorna lista mínima segura (NVIDIA)", () => {
-    assert.deepEqual(getModelOptionsForProvider(null, "nvidia"), ["nvidia/nemotron-3.5-lightning-30b-a3b"]);
+    assert.deepEqual(getModelOptionsForProvider(null, "nvidia"), NVIDIA_CURATED_MODEL_IDS);
   });
 
   test("registry com todos os modelos em erro retorna lista mínima segura", () => {
@@ -441,7 +439,7 @@ describe("getModelOptionsForProvider - fallback seguro", () => {
       ],
       updatedAt: Date.now(),
     };
-    assert.deepEqual(getModelOptionsForProvider(registry, "gemini"), ["gemini-flash-latest", "gemini-2.5-flash", "gemini-pro-latest"]);
-    assert.deepEqual(getModelOptionsForProvider(registry, "nvidia"), ["nvidia/nemotron-3.5-lightning-30b-a3b"]);
+    assert.deepEqual(getModelOptionsForProvider(registry, "gemini"), GEMINI_CURATED_MODEL_IDS);
+    assert.deepEqual(getModelOptionsForProvider(registry, "nvidia"), NVIDIA_CURATED_MODEL_IDS);
   });
 });
