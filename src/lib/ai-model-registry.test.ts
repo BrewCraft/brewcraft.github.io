@@ -379,6 +379,51 @@ describe("getModelOptionsForProvider", () => {
   });
 });
 
+describe("getModelOptionsForProvider - curadoria NVIDIA", () => {
+  test("sem tested_ok, lista apenas modelos curados seguros do NVIDIA", () => {
+    const registry = {
+      models: [
+        makeModel("nvidia/nemotron-3.5-lightning-30b-a3b", "nvidia", ["chat"], "discovered"),
+        makeModel("nvidia/nemotron-3-ultra-550b-a55b", "nvidia", ["chat"], "discovered"),
+        makeModel("moonshotai/kimi-k3.1-pro", "nvidia", ["chat"], "discovered"),
+        makeModel("qwen/qwen4-35b-a3b", "nvidia", ["chat"], "discovered"),
+      ],
+      updatedAt: Date.now(),
+    };
+    assert.deepEqual(getModelOptionsForProvider(registry, "nvidia"), [
+      "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "moonshotai/kimi-k3.1-pro",
+      "qwen/qwen4-35b-a3b",
+    ]);
+  });
+
+  test("modelos NVIDIA com status inválido são excluídos da lista curada", () => {
+    const registry = {
+      models: [
+        makeModel("nvidia/nemotron-3.5-lightning-30b-a3b", "nvidia", ["chat"], "discovered"),
+        makeModel("nvidia/nemotron-3-ultra-550b-a55b", "nvidia", ["chat"], "unavailable"),
+        makeModel("moonshotai/kimi-k3.1-pro", "nvidia", ["chat"], "auth_error"),
+        makeModel("qwen/qwen4-35b-a3b", "nvidia", ["chat"], "discovered"),
+      ],
+      updatedAt: Date.now(),
+    };
+    assert.deepEqual(getModelOptionsForProvider(registry, "nvidia"), [
+      "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "qwen/qwen4-35b-a3b",
+    ]);
+  });
+
+  test("cuando não há tested_ok nem modelos curados no registry, cai para fallback seguro", () => {
+    const registry = {
+      models: [
+        makeModel("nvidia/nemotron-3-ultra-550b-a55b", "nvidia", ["chat"], "discovered"),
+      ],
+      updatedAt: Date.now(),
+    };
+    assert.deepEqual(getModelOptionsForProvider(registry, "nvidia"), ["nvidia/nemotron-3.5-lightning-30b-a3b"]);
+  });
+});
+
 describe("getModelOptionsForProvider - fallback seguro", () => {
   test("registry nula retorna lista mínima segura (Gemini)", () => {
     assert.deepEqual(getModelOptionsForProvider(null, "gemini"), ["gemini-flash-latest", "gemini-2.5-flash", "gemini-pro-latest"]);

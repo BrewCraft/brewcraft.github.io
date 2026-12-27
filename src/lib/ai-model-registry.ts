@@ -104,11 +104,36 @@ const SAFE_FALLBACK_MODEL_IDS: Record<AIModelProvider, string[]> = {
   nvidia: ["nvidia/nemotron-3.5-lightning-30b-a3b"],
 };
 
+const CURATED_NVIDIA_MODEL_IDS = [
+  "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "moonshotai/kimi-k3.1-pro",
+  "qwen/qwen4-35b-a3b",
+];
+
+const NON_SELECTABLE_STATUSES: ReadonlySet<AIModelStatus> = new Set<AIModelStatus>([
+  "unavailable",
+  "auth_error",
+  "incompatible",
+]);
+
 export function getModelOptionsForProvider(registry: AIModelRegistry | null, provider: AIModelProvider): string[] {
   if (!registry) return [...SAFE_FALLBACK_MODEL_IDS[provider]];
   const providerModels = registry.models.filter((m) => m.provider === provider);
   const ready = providerModels.filter((m) => isChatCapable(m) && m.status === "tested_ok");
   if (ready.length > 0) return ready.map((m) => m.id);
+  if (provider === "nvidia") {
+    const selectable = providerModels.filter((m) => isChatCapable(m) && !NON_SELECTABLE_STATUSES.has(m.status));
+    const byId = new Map<string, AIModelInfo>();
+    for (const m of selectable) byId.set(m.id, m);
+    const options: string[] = [];
+    for (const id of CURATED_NVIDIA_MODEL_IDS) {
+      const model = byId.get(id) ?? selectable.find((m) => m.id.replace(/^nvidia\//, "") === id.replace(/^nvidia\//, ""));
+      if (!model || options.includes(model.id)) continue;
+      options.push(model.id);
+    }
+    if (options.length > 0) return options;
+    return [...SAFE_FALLBACK_MODEL_IDS[provider]];
+  }
   const discovered = providerModels.filter((m) => isChatCapable(m) && m.status === "discovered");
   if (discovered.length > 0) return discovered.map((m) => m.id);
   return [...SAFE_FALLBACK_MODEL_IDS[provider]];
