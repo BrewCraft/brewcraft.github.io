@@ -214,19 +214,23 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+function isAbortError(error: unknown): boolean {
+  return Boolean(error) && (error instanceof DOMException ? error.name === "AbortError" : (error instanceof Error && error.name === "AbortError"));
+}
+
 function httpErrorOutcome(response: Response): ModelRequestOutcome {
   const status = response.status;
   if (status === 401 || status === 403) {
-    return { ok: false, status: "auth_error", httpStatus: status, error: `HTTP ${status}` };
+    return { ok: false, status: "auth_error", httpStatus: status, error: `HTTP ${status}: chave inválida ou sem permissão` };
   }
-  if (status === 404) {
-    return { ok: false, status: "unavailable", httpStatus: status, error: `HTTP ${status}` };
+  if (status === 404 || status === 410) {
+    return { ok: false, status: "unavailable", httpStatus: status, error: `HTTP ${status}: modelo não existe ou foi descontinuado` };
   }
   if (status === 429) {
-    return { ok: false, status: "quota_exceeded", httpStatus: status, error: `HTTP ${status}` };
+    return { ok: false, status: "quota_exceeded", httpStatus: status, error: "HTTP 429: limite de cota excedido" };
   }
   if (status >= 500) {
-    return { ok: false, status: "network_error", httpStatus: status, error: `HTTP ${status}` };
+    return { ok: false, status: "network_error", httpStatus: status, error: `HTTP ${status}: falha temporária do serviço` };
   }
   return { ok: false, status: "invalid_response", httpStatus: status, error: `HTTP ${status}` };
 }
@@ -247,8 +251,10 @@ async function requestModelText(model: AIModelInfo, options: ValidateModelOption
           contents: [{ role: "user", parts: [{ text: options.prompt ?? VALIDATION_PROMPT }] }],
           config: { generationConfig: { maxOutputTokens: VALIDATION_MAX_OUTPUT_TOKENS } },
         }),
+        signal: options.signal,
       });
     } catch (error) {
+      if (isAbortError(error)) return { ok: false, status: "network_error", error: "Timeout: requisição excedeu o tempo limite" };
       return { ok: false, status: "network_error", error: errorMessage(error) };
     }
     if (!response.ok) return httpErrorOutcome(response);
@@ -293,8 +299,10 @@ async function requestModelText(model: AIModelInfo, options: ValidateModelOption
         max_tokens: 4096,
         stream: false,
       }),
+      signal: options.signal,
     });
   } catch (error) {
+    if (isAbortError(error)) return { ok: false, status: "network_error", error: "Timeout: requisição excedeu o tempo limite" };
     return { ok: false, status: "network_error", error: errorMessage(error) };
   }
   if (!response.ok) return httpErrorOutcome(response);
@@ -306,13 +314,17 @@ async function requestModelText(model: AIModelInfo, options: ValidateModelOption
   }
   const choices = (data as { choices?: Array<Record<string, unknown>> })?.choices ?? [];
   const message = (choices[0] as Record<string, unknown> | undefined)?.message;
-  const text = typeof (message as Record<string, unknown> | undefined)?.content === "string"
+  const rawContent = typeof (message as Record<string, unknown> | undefined)?.content === "string"
     ? String((message as Record<string, unknown>).content)
     : "";
-  if (!text.trim()) {
+  const rawReasoning = typeof (message as Record<string, unknown> | undefined)?.reasoning_content === "string"
+    ? String((message as Record<string, unknown>).reasoning_content)
+    : "";
+  const text = rawContent.trim() || rawReasoning.trim();
+  if (!text) {
     return { ok: false, status: "invalid_response", error: "Resposta sem conteúdo de texto" };
   }
-  return { ok: true, status: "tested_ok", text: text.trim() };
+  return { ok: true, status: "tested_ok", text };
 }
 
 export interface ValidateModelOptions {
@@ -417,6 +429,7 @@ export interface RunModelValidationOptions {
   baseUrl?: string;
   fetchImpl?: typeof fetch;
   prompt?: string;
+  signal?: AbortSignal;
 }
 
 export async function runModelValidation(options: RunModelValidationOptions): Promise<ModelValidationResult> {
@@ -442,6 +455,7 @@ export async function runModelValidation(options: RunModelValidationOptions): Pr
       baseUrl: options.baseUrl,
       fetchImpl: options.fetchImpl,
       prompt: options.prompt,
+      signal: options.signal,
     });
   }
   model.status = result.ok ? "tested_ok" : result.status;

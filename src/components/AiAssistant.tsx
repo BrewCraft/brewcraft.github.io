@@ -43,7 +43,7 @@ import { useToast } from "@/hooks/use-toast";
 import { GeminiService, geminiLimiter, type Message, GEMINI_3_LIVE_MODELS, GEMINI_3_FALLBACK_MODELS, DEFAULT_GEMINI_3_MODEL, supportsImages } from "@/lib/gemini";
 import { NvidiaService, NVIDIA_MODEL_LABELS, NVIDIA_KNOWN_MODELS, DEFAULT_NVIDIA_MODEL, NVIDIA_PROXY_AVAILABLE, NVIDIA_UNAVAILABLE_MESSAGE, type NvidiaModelType } from "@/lib/nvidia";
 import { loadModelCatalog, selectModelFromCatalog, type ModelCatalog } from "@/lib/model-catalog";
-import { loadAiModelRegistry, getModelOptionsForProvider, pickModelForTask, runModelValidation, readRegistryCache, AI_MODEL_REGISTRY_CACHE_KEY, type AIModelRegistry } from "@/lib/ai-model-registry";
+import { loadAiModelRegistry, getModelOptionsForProvider, pickModelForTask, runModelValidation, readRegistryCache, AI_MODEL_REGISTRY_CACHE_KEY, isChatCapable, type AIModelRegistry, type ModelValidationResult } from "@/lib/ai-model-registry";
 import { useGeminiLive } from "@/hooks/use-gemini-live";
 import { prepareCopilotTurn, proposeRecipeCreate, proposeRecipeUpdate, proposeInventoryAdd, applyProposal, executeCalculator, extractJsonObject, shouldAllowCopilotMutation, proposeDuplicateRecipe, proposeDeleteRecipe, proposeScaleRecipe, proposeCreateBatch, proposeUpdateBatch, proposeCompleteBatch, proposeDeleteBatch, proposeUpdateInventory, proposeDeductInventory, proposeDeleteInventory, proposeCreateProfile, proposeUpdateProfile, proposeDeleteProfile, proposeTimerAction, proposeNavigate, type Proposal } from "@/lib/ai-copilot";
 import { BREW_MODES, type BrewModeId } from "@/lib/ai-copilot";
@@ -688,6 +688,21 @@ export default function AiAssistant() {
     }
   }, [settings.geminiApiKey, settings.nvidiaApiKey]);
 
+  const MODEL_TEST_TIMEOUT_MS = 15000;
+
+  const withModelTestTimeout = async (
+    promise: Promise<ModelValidationResult>,
+    timeoutMs: number,
+  ): Promise<ModelValidationResult | null> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), timeoutMs); });
+    try {
+      return await Promise.race([promise, timeout]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  };
+
   const handleTestModels = async () => {
     if (!aiModelRegistry) return;
     const apiKey = aiProvider === "gemini" ? (settings.geminiApiKey || "") : (settings.nvidiaApiKey || "");
@@ -697,15 +712,51 @@ export default function AiAssistant() {
     }
     setTestingModels(true);
     try {
-      const models = aiModelRegistry.models.filter((m) => m.provider === aiProvider && m.status === "discovered");
+      const models = aiModelRegistry.models.filter((m) => m.provider === aiProvider && isChatCapable(m) && m.status === "discovered");
       for (const m of models) {
-        await runModelValidation({ provider: m.provider, modelId: m.id, apiKey });
+        const controller = new AbortController();
+        const abortTimer = setTimeout(() => controller.abort(), MODEL_TEST_TIMEOUT_MS);
+        try {
+          const result = await withModelTestTimeout(
+            runModelValidation({ provider: m.provider, modelId: m.id, apiKey, signal: controller.signal }),
+            MODEL_TEST_TIMEOUT_MS,
+          );
+          if (!result) {
+            const registry = readRegistryCache();
+            const target = registry?.models.find((mm) => mm.id === m.id && mm.provider === m.provider);
+            if (target) {
+              target.status = "network_error";
+              target.validation = {
+                ok: false,
+                status: "network_error",
+                error: "Timeout: modelo excedeu 15s",
+                model: target.id,
+                provider: target.provider,
+                testedAt: Date.now(),
+              };
+            }
+          }
+        } finally {
+          clearTimeout(abortTimer);
+        }
       }
       const registry = readRegistryCache();
       if (registry) setAiModelRegistry(registry);
       const total = registry?.models.length ?? 0;
       const okCount = registry?.models.filter((m) => m.status === "tested_ok").length ?? 0;
-      toast({ title: "Testes de modelos concluídos", description: `${okCount} funcionando, ${total - okCount} indisponíveis` });
+      const failures = registry?.models.filter((m) => m.status !== "tested_ok") ?? [];
+      const failureSummary = failures
+        .map((m) => {
+          const v = m.validation;
+          const httpPart = v?.httpStatus ? ` (HTTP ${v.httpStatus})` : "";
+          const errPart = v?.error ? ` — ${v.error}` : "";
+          return `${m.id}: ${m.status}${httpPart}${errPart}`;
+        })
+        .join("; ");
+      const description = okCount > 0
+        ? `${okCount} modelo(s) testados com sucesso${failures.length > 0 ? `; falhas: ${failureSummary}` : ""}`
+        : `Nenhum modelo passou. Falhas: ${failureSummary}`;
+      toast({ title: "Testes de modelos concluídos", description });
     } catch (err) {
       const message = err instanceof Error ? err.message : "Erro ao testar modelos.";
       toast({ title: "Erro ao testar modelos", description: message, variant: "destructive" });
@@ -1612,7 +1663,8 @@ export default function AiAssistant() {
                 size="sm"
                 className="h-9 w-9 shrink-0 transition-colors"
                 onClick={() => { void refreshModelCatalog(); }}
-                aria-label="Atualizar lista de modelos"
+                title="Atualizar lista de modelos da API"
+                aria-label="Atualizar lista de modelos da API"
                 disabled={refreshingModels}
               >
                 <RefreshCw className={`w-4 h-4 ${refreshingModels ? "animate-spin" : ""}`} />
@@ -1622,7 +1674,8 @@ export default function AiAssistant() {
                 size="sm"
                 className="h-9 w-9 shrink-0 transition-colors"
                 onClick={() => { void handleTestModels(); }}
-                aria-label="Testar modelos"
+                title="Testar modelos com requisição real"
+                aria-label="Testar modelos com requisição real"
                 disabled={testingModels}
               >
                 <FlaskConical className={`w-4 h-4 ${testingModels ? "animate-spin" : ""}`} />
@@ -1632,7 +1685,8 @@ export default function AiAssistant() {
                 size="sm"
                 className="h-9 w-9 shrink-0 transition-colors"
                 onClick={() => { void resetModelRegistry(); }}
-                aria-label="Resetar cache de modelos"
+                title="Resetar cache e status dos modelos"
+                aria-label="Resetar cache e status dos modelos"
               >
                 <RotateCcw className="w-4 h-4" />
               </Button>
