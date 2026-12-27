@@ -477,11 +477,11 @@ const ModelSelector: React.FC<{
       <NvidiaProviderIcon className={`${sizeClass} shrink-0`} />
     );
   return (
-    <div className="flex items-center gap-1.5">
+    <div className="flex items-center gap-1.5 shrink-0">
       <Select value={model} onValueChange={onChange}>
-        <SelectTrigger className="h-9 min-w-[190px] max-w-[240px] text-xs font-medium gap-2">
-          <div className="flex items-center gap-2 truncate">
-            {renderIcon("w-4 h-4")}
+        <SelectTrigger className="h-9 w-[220px] sm:w-[240px] shrink-0 text-xs font-medium gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            {renderIcon("w-4 h-4 shrink-0")}
             <span className="truncate">{MODEL_LABELS[model] || model}</span>
           </div>
         </SelectTrigger>
@@ -520,7 +520,7 @@ const KeyManagementButton: React.FC<{
             variant="outline"
             size="sm"
             onClick={onChangeKey}
-            className="gap-2 transition-all hover:shadow-lg hover:shadow-primary/10 h-9 whitespace-nowrap shrink-0"
+            className="gap-2 transition-colors h-9 whitespace-nowrap shrink-0"
             aria-label={provider === "nvidia" ? "Chave API NVIDIA" : `Gerenciar chave da API ${providerLabel}`}
             title={provider === "nvidia" ? "Chave API NVIDIA" : `Gerenciar chave da API ${providerLabel}`}
           >
@@ -730,6 +730,7 @@ export default function AiAssistant() {
 
   useEffect(() => {
     if (!modelCatalog || modelOptions.length === 0) return;
+    if (selectedModel && modelOptions.includes(selectedModel)) return;
     const list = modelCatalog[aiProvider].map((m) => normalizeModelId(m));
     if (selectedModel && list.includes(selectedModel)) return;
     const next = selectModelFromCatalog(modelCatalog, aiProvider, selectedModel ?? undefined);
@@ -1609,7 +1610,7 @@ export default function AiAssistant() {
               <Button
                 variant="outline"
                 size="sm"
-                className="h-9 w-9 shrink-0"
+                className="h-9 w-9 shrink-0 transition-colors"
                 onClick={() => { void refreshModelCatalog(); }}
                 aria-label="Atualizar lista de modelos"
                 disabled={refreshingModels}
@@ -1619,7 +1620,7 @@ export default function AiAssistant() {
               <Button
                 variant="outline"
                 size="sm"
-                className="h-9 w-9 shrink-0"
+                className="h-9 w-9 shrink-0 transition-colors"
                 onClick={() => { void handleTestModels(); }}
                 aria-label="Testar modelos"
                 disabled={testingModels}
@@ -1629,7 +1630,7 @@ export default function AiAssistant() {
               <Button
                 variant="outline"
                 size="sm"
-                className="h-9 w-9 shrink-0"
+                className="h-9 w-9 shrink-0 transition-colors"
                 onClick={() => { void resetModelRegistry(); }}
                 aria-label="Resetar cache de modelos"
               >
@@ -1647,20 +1648,20 @@ export default function AiAssistant() {
               showKeySetup={showKeyTutorial}
             />
           )}
-          <Button variant="outline" size="sm" className="h-9 whitespace-nowrap" onClick={wakeWord.toggleEnabled} aria-pressed={wakeWord.enabled}>
+          <Button variant="outline" size="sm" className="h-9 whitespace-nowrap shrink-0 transition-colors" onClick={wakeWord.toggleEnabled} aria-pressed={wakeWord.enabled}>
             {wakeWord.listening ? "Ouvindo: Ei BrewCraft" : "Escuta por voz: Ei BrewCraft"}
           </Button>
           {wakeWord.listening && (
             <span className="text-xs text-muted-foreground">Ouvindo BrewCraft...</span>
           )}
-          <Button variant="outline" size="sm" className="h-9 whitespace-nowrap" onClick={() => setIsHistoryOpen((prev) => !prev)}>
+          <Button variant="outline" size="sm" className="h-9 whitespace-nowrap shrink-0 transition-colors" onClick={() => setIsHistoryOpen((prev) => !prev)}>
             Histórico
           </Button>
-          <Button variant="outline" size="sm" className="h-9 whitespace-nowrap" onClick={clearConversation}>
-            <Trash2 className="w-4 h-4 mr-2" />
+          <Button variant="outline" size="sm" className="h-9 whitespace-nowrap shrink-0 transition-colors" onClick={clearConversation}>
+            <Trash2 className="w-4 h-4 shrink-0 mr-2" />
             Limpar
           </Button>
-          <Button variant="outline" size="sm" className="h-9 whitespace-nowrap" onClick={() => {
+          <Button variant="outline" size="sm" className="h-9 whitespace-nowrap shrink-0 transition-colors" onClick={() => {
             setMessages([]);
             setActiveChatId(null);
             setPendingProposal(null);
@@ -1668,7 +1669,7 @@ export default function AiAssistant() {
             setRetryMessage(null);
             setSelectedImage(null);
           }}>
-            <PlusCircle className="w-4 h-4 mr-2" />
+            <PlusCircle className="w-4 h-4 shrink-0 mr-2" />
             Nova Conversa
           </Button>
         </div>
