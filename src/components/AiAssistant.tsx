@@ -1612,7 +1612,7 @@ export default function AiAssistant() {
       `}</style>
 
       <div className="mb-4 flex w-full flex-col flex-wrap items-start justify-between gap-4 md:flex-row md:items-end">
-        <div className="flex w-full flex-row flex-wrap items-center gap-3 md:w-auto">
+        <div className="flex w-full flex-row flex-wrap items-start gap-3 md:w-auto">
           <img src={geminiLogo} alt="Assistente IA" className="w-16 h-16 object-contain" />
           <div>
             <h1 className="text-2xl font-bold">Assistente IA</h1>
@@ -1648,15 +1648,6 @@ export default function AiAssistant() {
                 </Badge>
               )}
             </div>
-          </div>
-          <div className="flex items-center gap-2 shrink-0" title="Ativar/desativar escuta por voz (Ei BrewCraft)">
-            <Mic className="w-4 h-4 shrink-0 text-muted-foreground" />
-            <span className="text-xs text-muted-foreground whitespace-nowrap">Ei BrewCraft</span>
-            <Switch
-              checked={wakeWord.enabled}
-              onCheckedChange={() => wakeWord.toggleEnabled()}
-              aria-label="Ativar/desativar escuta por voz (Ei BrewCraft)"
-            />
           </div>
         </div>
         <div className="flex w-full flex-row flex-wrap gap-2 md:w-auto md:flex-nowrap">
@@ -1730,6 +1721,15 @@ export default function AiAssistant() {
             <PlusCircle className="w-4 h-4 shrink-0 mr-2" />
             Nova Conversa
           </Button>
+          <div className="flex items-center gap-2 shrink-0" title="Ativar/desativar escuta por voz (Ei BrewCraft)">
+            <Mic className="w-4 h-4 shrink-0 text-muted-foreground" />
+            <span className="text-xs text-muted-foreground whitespace-nowrap">Ei BrewCraft</span>
+            <Switch
+              checked={wakeWord.enabled}
+              onCheckedChange={() => wakeWord.toggleEnabled()}
+              aria-label="Ativar/desativar escuta por voz (Ei BrewCraft)"
+            />
+          </div>
         </div>
       </div>
 

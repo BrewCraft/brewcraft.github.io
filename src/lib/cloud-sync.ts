@@ -1946,6 +1946,7 @@ export async function syncCloudData(
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Falha ao sincronizar com a nuvem.";
       updateCloudSyncUi({ phase: "error", message: msg, provider });
+      clearPendingCloudPush();
       throw err;
     }
   })();
