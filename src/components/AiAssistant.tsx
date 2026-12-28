@@ -1613,7 +1613,7 @@ export default function AiAssistant() {
 
       <div className="mb-4 flex w-full items-center justify-between gap-4 flex-wrap">
         <div className="flex items-start gap-3 min-w-0">
-          <img src={geminiLogo} alt="Assistente IA" className="w-8 h-8 object-contain shrink-0" />
+          <img src={geminiLogo} alt="Assistente IA" className="h-14 sm:h-16 w-auto object-contain shrink-0" />
           <div>
             <h1 className="text-xl font-bold text-foreground leading-none">Assistente IA</h1>
           </div>
