@@ -1611,12 +1611,12 @@ export default function AiAssistant() {
         .animate-fade-in { animation: fade-in 0.3s ease-out; }
       `}</style>
 
-      <div className="mb-4 flex w-full flex-col flex-wrap items-start justify-between gap-4 md:flex-row md:items-end">
-        <div className="flex w-full flex-row flex-wrap items-start gap-3 md:w-auto">
-          <img src={geminiLogo} alt="Assistente IA" className="w-16 h-16 object-contain" />
-          <div>
-            <h1 className="text-2xl font-bold">Assistente IA</h1>
-            <div className="flex items-center gap-2 mt-1.5">
+      <div className="mb-4 flex w-full items-center justify-between gap-4 flex-wrap">
+        <div className="flex items-center flex-wrap gap-3 min-w-0">
+          <img src={geminiLogo} alt="Assistente IA" className="w-14 h-14 object-contain shrink-0" />
+          <div className="flex flex-col items-start gap-1 leading-none min-w-0">
+            <h1 className="text-xl font-bold text-foreground leading-none">Assistente IA</h1>
+            <div className="flex items-center gap-2 w-full min-w-0">
               <Select
                 value={aiProvider}
                 onValueChange={(v) => {
@@ -1650,59 +1650,61 @@ export default function AiAssistant() {
             </div>
           </div>
         </div>
-        <div className="flex w-full flex-row flex-wrap gap-2 md:w-auto md:flex-nowrap">
-          {(aiProvider === "gemini" || NVIDIA_PROXY_AVAILABLE) && (
-            <>
-              <ModelSelector
-                model={selectedModel}
-                onChange={(m) => saveSettingsHook(aiProvider === "gemini" ? { geminiModel: m } : { nvidiaModel: m })}
+        <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
+            {(aiProvider === "gemini" || NVIDIA_PROXY_AVAILABLE) && (
+              <>
+                <ModelSelector
+                  model={selectedModel}
+                  onChange={(m) => saveSettingsHook(aiProvider === "gemini" ? { geminiModel: m } : { nvidiaModel: m })}
+                  provider={aiProvider}
+                  options={modelOptions}
+                />
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-9 w-9 shrink-0 transition-colors"
+                  onClick={() => { void refreshModelCatalog(); }}
+                  title="Atualizar lista de modelos da API"
+                  aria-label="Atualizar lista de modelos da API"
+                  disabled={refreshingModels}
+                >
+                  <RefreshCw className={`w-4 h-4 ${refreshingModels ? "animate-spin" : ""}`} />
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-9 w-9 shrink-0 transition-colors"
+                  onClick={() => { void handleTestModels(); }}
+                  title="Testar modelos com requisição real"
+                  aria-label="Testar modelos com requisição real"
+                  disabled={testingModels}
+                >
+                  <FlaskConical className={`w-4 h-4 ${testingModels ? "animate-spin" : ""}`} />
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-9 w-9 shrink-0 transition-colors"
+                  onClick={() => { void resetModelRegistry(); }}
+                  title="Resetar cache e status dos modelos"
+                  aria-label="Resetar cache e status dos modelos"
+                >
+                  <RotateCcw className="w-4 h-4" />
+                </Button>
+              </>
+            )}
+            {apiKey && (aiProvider === "gemini" || NVIDIA_PROXY_AVAILABLE) && (
+              <KeyManagementButton
+                apiKey={apiKey}
                 provider={aiProvider}
-                options={modelOptions}
+                onChangeKey={handleChangeKey}
+                onTestKey={handleTestKey}
+                testing={testingKey}
+                showKeySetup={showKeyTutorial}
               />
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-9 w-9 shrink-0 transition-colors"
-                onClick={() => { void refreshModelCatalog(); }}
-                title="Atualizar lista de modelos da API"
-                aria-label="Atualizar lista de modelos da API"
-                disabled={refreshingModels}
-              >
-                <RefreshCw className={`w-4 h-4 ${refreshingModels ? "animate-spin" : ""}`} />
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-9 w-9 shrink-0 transition-colors"
-                onClick={() => { void handleTestModels(); }}
-                title="Testar modelos com requisição real"
-                aria-label="Testar modelos com requisição real"
-                disabled={testingModels}
-              >
-                <FlaskConical className={`w-4 h-4 ${testingModels ? "animate-spin" : ""}`} />
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-9 w-9 shrink-0 transition-colors"
-                onClick={() => { void resetModelRegistry(); }}
-                title="Resetar cache e status dos modelos"
-                aria-label="Resetar cache e status dos modelos"
-              >
-                <RotateCcw className="w-4 h-4" />
-              </Button>
-            </>
-          )}
-          {apiKey && (aiProvider === "gemini" || NVIDIA_PROXY_AVAILABLE) && (
-            <KeyManagementButton
-              apiKey={apiKey}
-              provider={aiProvider}
-              onChangeKey={handleChangeKey}
-              onTestKey={handleTestKey}
-              testing={testingKey}
-              showKeySetup={showKeyTutorial}
-            />
-          )}
+            )}
+          </div>
           <Button variant="outline" size="sm" className="h-9 whitespace-nowrap shrink-0 transition-colors" onClick={() => setIsHistoryOpen((prev) => !prev)}>
             Histórico
           </Button>
@@ -1721,9 +1723,9 @@ export default function AiAssistant() {
             <PlusCircle className="w-4 h-4 shrink-0 mr-2" />
             Nova Conversa
           </Button>
-          <div className="flex items-center gap-2 shrink-0" title="Ativar/desativar escuta por voz (Ei BrewCraft)">
+          <div className="flex items-center gap-2 shrink-0 border-l border-border pl-4" title="Ativar/desativar escuta por voz (Ei BrewCraft)">
             <Mic className="w-4 h-4 shrink-0 text-muted-foreground" />
-            <span className="text-xs text-muted-foreground whitespace-nowrap">Ei BrewCraft</span>
+            <span className="text-xs font-medium text-muted-foreground whitespace-nowrap">Ei BrewCraft</span>
             <Switch
               checked={wakeWord.enabled}
               onCheckedChange={() => wakeWord.toggleEnabled()}
