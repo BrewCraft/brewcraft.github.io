@@ -32,6 +32,7 @@ import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Switch } from "@/components/ui/switch";
 import {
   Select,
   SelectContent,
@@ -1648,19 +1649,17 @@ export default function AiAssistant() {
               )}
             </div>
           </div>
+          <div className="flex items-center gap-2 shrink-0" title="Ativar/desativar escuta por voz (Ei BrewCraft)">
+            <Mic className="w-4 h-4 shrink-0 text-muted-foreground" />
+            <span className="text-xs text-muted-foreground whitespace-nowrap">Ei BrewCraft</span>
+            <Switch
+              checked={wakeWord.enabled}
+              onCheckedChange={() => wakeWord.toggleEnabled()}
+              aria-label="Ativar/desativar escuta por voz (Ei BrewCraft)"
+            />
+          </div>
         </div>
         <div className="flex w-full flex-row flex-wrap gap-2 md:w-auto md:flex-nowrap">
-          <Button
-            variant="outline"
-            size="sm"
-            className="h-9 shrink-0 transition-colors whitespace-nowrap"
-            onClick={wakeWord.toggleEnabled}
-            aria-pressed={wakeWord.enabled}
-            title="Ativar/desativar escuta por voz (Ei BrewCraft)"
-          >
-            <Mic className="w-4 h-4 shrink-0" />
-            <span>{wakeWord.listening ? "Ouvindo: Ei BrewCraft" : "Ei BrewCraft"}</span>
-          </Button>
           {(aiProvider === "gemini" || NVIDIA_PROXY_AVAILABLE) && (
             <>
               <ModelSelector
