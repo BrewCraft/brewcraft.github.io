@@ -1612,117 +1612,45 @@ export default function AiAssistant() {
       `}</style>
 
       <div className="mb-4 flex w-full items-center justify-between gap-4 flex-wrap">
-        <div className="flex items-center flex-wrap gap-3 min-w-0">
-          <img src={geminiLogo} alt="Assistente IA" className="w-14 h-14 object-contain shrink-0" />
-          <div className="flex flex-col items-start gap-1 leading-none min-w-0">
+        <div className="flex items-start gap-3 min-w-0">
+          <img src={geminiLogo} alt="Assistente IA" className="w-8 h-8 object-contain shrink-0" />
+          <div>
             <h1 className="text-xl font-bold text-foreground leading-none">Assistente IA</h1>
-            <div className="flex items-center gap-2 w-full min-w-0">
-              <Select
-                value={aiProvider}
-                onValueChange={(v) => {
-                  setKeyModalDismissed(false);
-                  saveSettingsHook({ aiProvider: v as "gemini" | "nvidia" });
-                }}
-              >
-                <SelectTrigger className="h-10 min-w-[220px] sm:w-56 rounded-lg border-primary/30 bg-background/90 px-3 text-sm font-medium shadow-sm hover:border-primary/60 transition-colors">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent align="start" className="max-h-72">
-                  <SelectItem value="gemini" className="py-2.5">
-                    <span className="flex items-center gap-2.5">
-                      <GeminiProviderIcon className="w-5 h-5 shrink-0" />
-                      <span>Gemini (Google)</span>
-                    </span>
-                  </SelectItem>
-                  <SelectItem value="nvidia" disabled={!NVIDIA_PROXY_AVAILABLE} className="py-2.5">
-                    <span className="flex items-center gap-2.5">
-                      <NvidiaProviderIcon className="w-5 h-5 shrink-0" />
-                      <span>NVIDIA NIM{!NVIDIA_PROXY_AVAILABLE ? " (backend não configurado)" : ""}</span>
-                    </span>
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-              {fallbackOccurred && (
-                <Badge variant="outline" className="text-[10px] py-0 h-5 border-amber-500 text-amber-600 bg-amber-50">
-                  Fallback Ativo
-                </Badge>
-              )}
-            </div>
           </div>
         </div>
+        <div className="flex items-start gap-2 min-w-0">
+          <Select
+            value={aiProvider}
+            onValueChange={(v) => {
+              setKeyModalDismissed(false);
+              saveSettingsHook({ aiProvider: v as "gemini" | "nvidia" });
+            }}
+          >
+            <SelectTrigger className="h-10 min-w-[220px] sm:w-56 rounded-lg border-primary/30 bg-background/90 px-3 text-sm font-medium shadow-sm hover:border-primary/60 transition-colors">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent align="start" className="max-h-72">
+              <SelectItem value="gemini" className="py-2.5">
+                <span className="flex items-center gap-2.5">
+                  <GeminiProviderIcon className="w-5 h-5 shrink-0" />
+                  <span>Gemini (Google)</span>
+                </span>
+              </SelectItem>
+              <SelectItem value="nvidia" disabled={!NVIDIA_PROXY_AVAILABLE} className="py-2.5">
+                <span className="flex items-center gap-2.5">
+                  <NvidiaProviderIcon className="w-5 h-5 shrink-0" />
+                  <span>NVIDIA NIM{!NVIDIA_PROXY_AVAILABLE ? " (backend não configurado)" : ""}</span>
+                </span>
+              </SelectItem>
+            </SelectContent>
+          </Select>
+          {fallbackOccurred && (
+            <Badge variant="outline" className="text-[10px] py-0 h-5 border-amber-500 text-amber-600 bg-amber-50">
+              Fallback Ativo
+            </Badge>
+          )}
+        </div>
         <div className="flex items-center gap-2 shrink-0">
-          <div className="flex items-center gap-2 shrink-0">
-            {(aiProvider === "gemini" || NVIDIA_PROXY_AVAILABLE) && (
-              <>
-                <ModelSelector
-                  model={selectedModel}
-                  onChange={(m) => saveSettingsHook(aiProvider === "gemini" ? { geminiModel: m } : { nvidiaModel: m })}
-                  provider={aiProvider}
-                  options={modelOptions}
-                />
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="h-9 w-9 shrink-0 transition-colors"
-                  onClick={() => { void refreshModelCatalog(); }}
-                  title="Atualizar lista de modelos da API"
-                  aria-label="Atualizar lista de modelos da API"
-                  disabled={refreshingModels}
-                >
-                  <RefreshCw className={`w-4 h-4 ${refreshingModels ? "animate-spin" : ""}`} />
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="h-9 w-9 shrink-0 transition-colors"
-                  onClick={() => { void handleTestModels(); }}
-                  title="Testar modelos com requisição real"
-                  aria-label="Testar modelos com requisição real"
-                  disabled={testingModels}
-                >
-                  <FlaskConical className={`w-4 h-4 ${testingModels ? "animate-spin" : ""}`} />
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="h-9 w-9 shrink-0 transition-colors"
-                  onClick={() => { void resetModelRegistry(); }}
-                  title="Resetar cache e status dos modelos"
-                  aria-label="Resetar cache e status dos modelos"
-                >
-                  <RotateCcw className="w-4 h-4" />
-                </Button>
-              </>
-            )}
-            {apiKey && (aiProvider === "gemini" || NVIDIA_PROXY_AVAILABLE) && (
-              <KeyManagementButton
-                apiKey={apiKey}
-                provider={aiProvider}
-                onChangeKey={handleChangeKey}
-                onTestKey={handleTestKey}
-                testing={testingKey}
-                showKeySetup={showKeyTutorial}
-              />
-            )}
-          </div>
-          <Button variant="outline" size="sm" className="h-9 whitespace-nowrap shrink-0 transition-colors" onClick={() => setIsHistoryOpen((prev) => !prev)}>
-            Histórico
-          </Button>
-          <Button variant="outline" size="sm" className="h-9 whitespace-nowrap shrink-0 transition-colors" onClick={clearConversation}>
-            <Trash2 className="w-4 h-4 shrink-0 mr-2" />
-            Limpar
-          </Button>
-          <Button variant="outline" size="sm" className="h-9 whitespace-nowrap shrink-0 transition-colors" onClick={() => {
-            setMessages([]);
-            setActiveChatId(null);
-            setPendingProposal(null);
-            setProposalError(null);
-            setRetryMessage(null);
-            setSelectedImage(null);
-          }}>
-            <PlusCircle className="w-4 h-4 shrink-0 mr-2" />
-            Nova Conversa
-          </Button>
           <div className="flex items-center gap-2 shrink-0 border-l border-border pl-4" title="Ativar/desativar escuta por voz (Ei BrewCraft)">
             <Mic className="w-4 h-4 shrink-0 text-muted-foreground" />
             <span className="text-xs font-medium text-muted-foreground whitespace-nowrap">Ei BrewCraft</span>
@@ -1734,7 +1662,78 @@ export default function AiAssistant() {
           </div>
         </div>
       </div>
-
+      <div className="flex w-full flex-row flex-wrap gap-2 md:w-auto md:flex-nowrap">
+        {(aiProvider === "gemini" || NVIDIA_PROXY_AVAILABLE) && (
+          <>
+            <ModelSelector
+              model={selectedModel}
+              onChange={(m) => saveSettingsHook(aiProvider === "gemini" ? { geminiModel: m } : { nvidiaModel: m })}
+              provider={aiProvider}
+              options={modelOptions}
+            />
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-9 w-9 shrink-0 transition-colors"
+              onClick={() => { void refreshModelCatalog(); }}
+              title="Atualizar lista de modelos da API"
+              aria-label="Atualizar lista de modelos da API"
+              disabled={refreshingModels}
+            >
+              <RefreshCw className={`w-4 h-4 ${refreshingModels ? "animate-spin" : ""}`} />
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-9 w-9 shrink-0 transition-colors"
+              onClick={() => { void handleTestModels(); }}
+              title="Testar modelos com requisição real"
+              aria-label="Testar modelos com requisição real"
+              disabled={testingModels}
+            >
+              <FlaskConical className={`w-4 h-4 ${testingModels ? "animate-spin" : ""}`} />
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-9 w-9 shrink-0 transition-colors"
+              onClick={() => { void resetModelRegistry(); }}
+              title="Resetar cache e status dos modelos"
+              aria-label="Resetar cache e status dos modelos"
+            >
+              <RotateCcw className="w-4 h-4" />
+            </Button>
+          </>
+        )}
+        {apiKey && (aiProvider === "gemini" || NVIDIA_PROXY_AVAILABLE) && (
+          <KeyManagementButton
+            apiKey={apiKey}
+            provider={aiProvider}
+            onChangeKey={handleChangeKey}
+            onTestKey={handleTestKey}
+            testing={testingKey}
+            showKeySetup={showKeyTutorial}
+          />
+        )}
+        <Button variant="outline" size="sm" className="h-9 whitespace-nowrap shrink-0 transition-colors" onClick={() => setIsHistoryOpen((prev) => !prev)}>
+          Histórico
+        </Button>
+        <Button variant="outline" size="sm" className="h-9 whitespace-nowrap shrink-0 transition-colors" onClick={clearConversation}>
+          <Trash2 className="w-4 h-4 shrink-0 mr-2" />
+          Limpar
+        </Button>
+        <Button variant="outline" size="sm" className="h-9 whitespace-nowrap shrink-0 transition-colors" onClick={() => {
+          setMessages([]);
+          setActiveChatId(null);
+          setPendingProposal(null);
+          setProposalError(null);
+          setRetryMessage(null);
+          setSelectedImage(null);
+        }}>
+          <PlusCircle className="w-4 h-4 shrink-0 mr-2" />
+          Nova Conversa
+        </Button>
+      </div>
       {aiProvider === "nvidia" && !NVIDIA_PROXY_AVAILABLE && (
         <div role="status" className="mb-4 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-muted-foreground">
           {NVIDIA_UNAVAILABLE_MESSAGE}

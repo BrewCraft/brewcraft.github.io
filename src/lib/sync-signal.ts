@@ -2,6 +2,9 @@
 
 export const LOCAL_UPDATED_AT_KEY = "brewcraft-local-updated-at";
 export const PENDING_PUSH_KEY = "brewcraft-cloud-pending-push";
+export const PENDING_PUSH_AT_KEY = "brewcraft-cloud-pending-push-at";
+
+const STALE_PENDING_PUSH_MS = 24 * 60 * 60 * 1000;
 
 let applyingRemoteSyncDepth = 0;
 const mutationListeners = new Set<(updatedAt: string) => void>();
@@ -35,6 +38,7 @@ export function setLocalSyncedTimestamp(isoTimestamp: string, clearPending = tru
     localStorage.setItem(LOCAL_UPDATED_AT_KEY, isoTimestamp);
     if (clearPending) {
       localStorage.removeItem(PENDING_PUSH_KEY);
+      localStorage.removeItem(PENDING_PUSH_AT_KEY);
     }
   } catch {
     // Ignore storage quota / SSR errors
@@ -43,7 +47,11 @@ export function setLocalSyncedTimestamp(isoTimestamp: string, clearPending = tru
 
 export function isPendingCloudPush(): boolean {
   try {
-    return localStorage.getItem(PENDING_PUSH_KEY) === "true";
+    if (localStorage.getItem(PENDING_PUSH_KEY) !== "true") return false;
+    const atRaw = localStorage.getItem(PENDING_PUSH_AT_KEY);
+    if (!atRaw || !Number.isFinite(Number(atRaw))) return false;
+    if (Date.now() - Number(atRaw) > STALE_PENDING_PUSH_MS) return false;
+    return true;
   } catch {
     return false;
   }
@@ -63,6 +71,7 @@ export function markLocalMutation(): void {
   try {
     localStorage.setItem(LOCAL_UPDATED_AT_KEY, nowIso);
     localStorage.setItem(PENDING_PUSH_KEY, "true");
+    localStorage.setItem(PENDING_PUSH_AT_KEY, String(Date.now()));
   } catch {
     // Ignore
   }
