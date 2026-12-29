@@ -141,13 +141,27 @@ export class GeminiRateLimitError extends Error {
 export class RequestLimiter {
   private stamps: number[] = [];
   private cooldownUntil = 0;
+  private resetDay = new Date().toDateString();
+  private constructorNow = Date.now();
   constructor(
     private maxPerMinute: number = GEMINI_LIMITS.maxRequestsPerMinute,
     private minIntervalMs: number = GEMINI_LIMITS.minIntervalMs,
   ) {}
 
+  /** Resets counters on a new calendar day so the local limit never blocks on the first use of the day. */
+  private ensureNewDay(now = Date.now()) {
+    if (now < this.constructorNow) return;
+    const today = new Date(now).toDateString();
+    if (this.resetDay !== today) {
+      this.stamps = [];
+      this.cooldownUntil = 0;
+      this.resetDay = today;
+    }
+  }
+
   /** Returns 0 when a request may go out now, otherwise how many ms to wait. */
   waitTime(now = Date.now()): number {
+    this.ensureNewDay(now);
     this.stamps = this.stamps.filter((t) => now - t < 60000);
     let wait = Math.max(0, this.cooldownUntil - now);
     const last = this.stamps[this.stamps.length - 1];
