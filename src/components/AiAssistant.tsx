@@ -1618,7 +1618,7 @@ export default function AiAssistant() {
             <img
               src={geminiLogo}
               alt="Assistente IA"
-              className="h-14 w-16 object-contain shrink-0"
+              className="h-9 w-9 object-contain shrink-0"
             />
             <h1 className="text-xl font-bold text-foreground leading-none">
               Assistente IA
