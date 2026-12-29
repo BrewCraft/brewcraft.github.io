@@ -526,7 +526,7 @@ const KeyManagementButton: React.FC<{
             title={provider === "nvidia" ? "Chave API NVIDIA" : `Gerenciar chave da API ${providerLabel}`}
           >
             <Key className="w-4 h-4 shrink-0" />
-            <span className="whitespace-nowrap">{provider === "nvidia" ? "API Key" : `Chave API ${providerLabel}`}</span>
+            <span className="whitespace-nowrap">API Key</span>
           </Button>
         </TooltipTrigger>
         <TooltipContent side="bottom" align="center">
