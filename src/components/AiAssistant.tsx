@@ -562,9 +562,19 @@ export default function AiAssistant() {
   const [keyModalDismissed, setKeyModalDismissed] = useState(false);
   const [testingKey, setTestingKey] = useState(false);
   const [showProviderSelector, setShowProviderSelector] = useState(false);
+  const [isLoadingSecondOpinion, setIsLoadingSecondOpinion] = useState(false);
 
   const handleSecondOpinion = async () => {
-    if (!secondOpinionModel || !settings.nvidiaApiKey) return;
+    if (!secondOpinionModel) return;
+    if (!settings.nvidiaApiKey) {
+      toast({ title: "2ª opinião indisponível", description: "Configure a chave da API NVIDIA para usar a segunda opinião.", variant: "destructive" });
+      return;
+    }
+    if (!NVIDIA_PROXY_AVAILABLE) {
+      toast({ title: "2ª opinião indisponível", description: NVIDIA_UNAVAILABLE_MESSAGE, variant: "destructive" });
+      return;
+    }
+    if (isLoadingSecondOpinion) return;
     const lastUserIdx = messages.map((m, i) => (m.role === "user" ? i : -1)).filter((i) => i >= 0).pop();
     if (lastUserIdx === undefined || lastUserIdx < 0) return;
     const lastUser = messages[lastUserIdx];
@@ -576,6 +586,7 @@ export default function AiAssistant() {
       { hasImage: false, currentUserMessage: lastUser },
     );
     if (!turnPlan.messagesForModel || turnPlan.messagesForModel.length === 0) return;
+    setIsLoadingSecondOpinion(true);
     try {
       const { NvidiaService } = await import("@/lib/nvidia");
       const nvidia = new NvidiaService(settings.nvidiaApiKey, secondOpinionModel.id, brewMode);
@@ -592,6 +603,8 @@ export default function AiAssistant() {
     } catch (err) {
       const message = err instanceof Error ? err.message : "Erro na segunda opinião.";
       toast({ title: "Erro na 2ª opinião (NVIDIA)", description: message, variant: "destructive" });
+    } finally {
+      setIsLoadingSecondOpinion(false);
     }
   };
 
@@ -599,6 +612,7 @@ export default function AiAssistant() {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const sendLockRef = useRef(false);
   const recognitionRef = useRef<{ stop: () => void } | null>(null);
   const { toast } = useToast();
@@ -1057,11 +1071,16 @@ export default function AiAssistant() {
       });
     }
 
-    if (isLoading || sendLockRef.current) return;
-    const waitMs = geminiLimiter.waitTime();
-    if (waitMs > 0) {
-      toast({ title: "Aguarde um instante", description: `Para não estourar o limite da IA, envie novamente em ${Math.ceil(waitMs / 1000)}s.` });
+    if (isLoading || sendLockRef.current) {
+      toast({ title: "Envio em andamento", description: "Aguarde a resposta atual antes de enviar outra mensagem." });
       return;
+    }
+    if (aiProvider === "gemini") {
+      const waitMs = geminiLimiter.waitTime();
+      if (waitMs > 0) {
+        toast({ title: "Aguarde um instante", description: `Para não estourar o limite da IA, envie novamente em ${Math.ceil(waitMs / 1000)}s.` });
+        return;
+      }
     }
     sendLockRef.current = true;
 
@@ -1244,6 +1263,13 @@ export default function AiAssistant() {
       if (name === "AbortError" || message.includes("aborted")) {
         return;
       }
+
+      // Remove a balão vazia presa após falha
+      setMessages((prev) => {
+        const last = prev[prev.length - 1];
+        if (last?.role === "model" && !last.content.trim()) return prev.slice(0, -1);
+        return prev;
+      });
 
       toast({
         title: "Erro",
@@ -1939,16 +1965,25 @@ export default function AiAssistant() {
                     </div>
                   );
                 })}
-                {showSecondOpinion && messages.length > 0 && messages[messages.length - 1]?.role === "model" && (
+                {showSecondOpinion && messages.length > 0 && messages[messages.length - 1]?.role === "model" && (messages[messages.length - 1] as Message).content.trim() !== "" && (
                   <div className="flex justify-start">
                     <Button
                       variant="outline"
                       size="sm"
                       className="gap-2"
                       type="button"
+                      disabled={isLoadingSecondOpinion}
+                      aria-busy={isLoadingSecondOpinion}
                       onClick={() => { void handleSecondOpinion(); }}
                     >
-                      Pedir 2ª opinião (NVIDIA)
+                      {isLoadingSecondOpinion ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                          Pedindo 2ª opinião (NVIDIA)...
+                        </>
+                      ) : (
+                        "Pedir 2ª opinião (NVIDIA)"
+                      )}
                     </Button>
                   </div>
                 )}
@@ -2240,12 +2275,31 @@ export default function AiAssistant() {
                   </select>
                 )}
               </div>
-              <Input
+              <textarea
+                ref={textareaRef}
+                rows={1}
                 value={input}
-                onChange={(e) => setInput(e.target.value)}
-                placeholder={apiKey ? "Pergunte sobre sua cerveja..." : `Pergunte sobre sua cerveja (pedirá a chave ${aiProvider === "gemini" ? "Gemini" : "NVIDIA"})...`}
+                onChange={(e) => {
+                  setInput(e.target.value);
+                  e.currentTarget.style.height = "auto";
+                  e.currentTarget.style.height = `${Math.min(e.currentTarget.scrollHeight, 160)}px`;
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    if (!isLoading && (input.trim() || selectedImage || !apiKey)) {
+                      void handleSend();
+                      if (textareaRef.current) textareaRef.current.style.height = "auto";
+                    }
+                  }
+                }}
+                placeholder={
+                  apiKey
+                    ? "Pergunte sobre sua cerveja... (Enter envia, Shift+Enter quebra linha)"
+                    : `Pergunte sobre sua cerveja (pedirá a chave ${aiProvider === "gemini" ? "Gemini" : "NVIDIA"})...`
+                }
                 disabled={isLoading}
-                className="flex-1"
+                className="flex-1 min-h-[40px] max-h-[160px] resize-none overflow-y-auto rounded-md border border-input bg-background px-3 py-2 text-sm leading-relaxed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               />
               <Button type="submit" disabled={isLoading || (Boolean(apiKey) && !input.trim() && !selectedImage)}>
                 <Send className="w-5 h-5" />
