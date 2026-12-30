@@ -52,6 +52,7 @@ import {
   EyeOff,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { SectionInfoButton } from "@/components/SectionInfoButton";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -453,6 +454,7 @@ export default function FermentationSimulator() {
                 Simulador
               </span>
             </div>
+            <SectionInfoButton sectionId="fermentation-simulator" />
             <Button
               variant="ghost"
               size="icon"

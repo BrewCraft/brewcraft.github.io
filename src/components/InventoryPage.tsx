@@ -10,6 +10,7 @@ import { AlertTriangle, FileDown, Pencil, Plus, Trash2, X } from "lucide-react";
 import { fermentables, hops, miscs, yeasts } from "@/lib/catalog";
 import type { InventoryItem, InventoryKind } from "@/lib/recipe-calc";
 import { fmt, money, uid, useInventory } from "@/lib/store";
+import { SectionInfoButton } from "@/components/SectionInfoButton";
 import { exportInventoryPdf } from "@/lib/pdf-export";
 
 const kinds: { id: InventoryKind; label: string; unit: string; priceLabel: string }[] = [
@@ -45,6 +46,7 @@ export default function InventoryPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div><h1 className="text-3xl font-bold text-foreground">Inventário</h1><p className="text-muted-foreground">{items.length} itens · valor em estoque {money(total)}</p></div>
+        <SectionInfoButton sectionId="inventory" />
         <div className="flex gap-2">
           <Button variant="outline" onClick={() => { try { exportInventoryPdf(items); } catch { alert("Erro ao gerar PDF do inventário"); } }}><FileDown className="h-4 w-4 mr-2" />Exportar PDF</Button>
           <Button onClick={() => setForm(blank())} className="bg-gradient-primary text-primary-foreground shadow-brew"><Plus className="h-4 w-4 mr-2" />Adicionar item</Button>

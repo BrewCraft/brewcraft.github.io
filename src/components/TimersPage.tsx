@@ -34,6 +34,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { fmt, uid, useBatches, useRecipes } from "@/lib/store";
+import { SectionInfoButton } from "@/components/SectionInfoButton";
 import { useSettings } from "@/lib/settings";
 import {
   readTimers,
@@ -394,6 +395,7 @@ export default function TimersPage() {
             )}
           </h1>
         </div>
+        <SectionInfoButton sectionId="timers" />
         <Button onClick={openCreate} className="bg-gradient-primary text-primary-foreground shadow-brew">
           <Plus className="h-4 w-4 mr-2" />Novo temporizador
         </Button>

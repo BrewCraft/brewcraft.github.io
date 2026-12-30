@@ -77,6 +77,7 @@ import {
   sendTestLocalNotification,
 } from "@/lib/notifications";
 import { uid, useBatches } from "@/lib/store";
+import { SectionInfoButton } from "@/components/SectionInfoButton";
 import { useSettings } from "@/lib/settings";
 import { apiClient } from "@/lib/api-client";
 import type { FirmwareManifest, OTAProgressResponse } from "@/lib/api-client";
@@ -526,6 +527,7 @@ export default function DevicesPage() {
           <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">Telemetria e Fermentação</p>
           <h1 className="text-2xl sm:text-3xl font-bold text-foreground">Central de Dispositivos</h1>
         </div>
+        <SectionInfoButton sectionId="devices" />
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="outline" onClick={handleRefresh} disabled={isRefreshing || isLoading}>
             {isRefreshing ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <RefreshCw className="h-4 w-4 mr-2" />}

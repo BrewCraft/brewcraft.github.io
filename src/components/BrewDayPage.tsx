@@ -7,6 +7,7 @@ import { useState } from "react";
 import { recipeStats, volumes } from "@/lib/recipe-calc";
 import { fmt, useRecipes } from "@/lib/store";
 import { QRCodeDisplay } from "@/components/ui/QRCodeDisplay";
+import { SectionInfoButton } from "@/components/SectionInfoButton";
 
 export default function BrewDayPage() {
   const [recipes] = useRecipes();
@@ -71,6 +72,7 @@ export default function BrewDayPage() {
             ))}
           </select>
         </div>
+        <SectionInfoButton sectionId="brewday" />
         <Card className="shadow-card md:w-48 flex-shrink-0">
           <CardContent className="p-4">
             <QRCodeDisplay

@@ -9,6 +9,7 @@ import { Switch } from "@/components/ui/switch";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Wand2, RotateCcw, AlertTriangle, CheckCircle2, Droplets, FlaskConical, Scale, Info } from "lucide-react";
+import { SectionInfoButton } from "@/components/SectionInfoButton";
 import {
   ions,
   saltsCatalog,
@@ -170,6 +171,7 @@ export default function WaterPage() {
             Ajuste mineral avançado, separação de mostura/lavagem, otimizador de sais e estimativa de pH da mostura.
           </p>
         </div>
+        <SectionInfoButton sectionId="water" />
         <Button variant="outline" size="sm" onClick={resetAll} className="flex items-center gap-2">
           <RotateCcw className="h-4 w-4" /> Restaurar Padrões
         </Button>

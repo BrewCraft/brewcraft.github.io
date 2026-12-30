@@ -2,6 +2,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { recipeStats, reportSummary } from "@/lib/recipe-calc";
 import { fmt, money, useBatches, useInventory, useRecipes } from "@/lib/store";
+import { SectionInfoButton } from "@/components/SectionInfoButton";
 
 export default function ReportsPage() {
   const [batches] = useBatches();
@@ -26,6 +27,7 @@ export default function ReportsPage() {
   return (
     <div className="space-y-6">
       <div><h1 className="text-3xl font-bold text-foreground">Relatórios</h1><p className="text-muted-foreground">Produção, custos e consumo de ingredientes.</p></div>
+      <SectionInfoButton sectionId="reports" />
       <div className="grid gap-4 grid-cols-2 lg:grid-cols-4">
         {cards.map(c => <Card key={c.label} className="shadow-card"><CardContent className="p-4"><div className="text-sm text-muted-foreground">{c.label}</div><div className="text-2xl font-bold">{c.value}</div><div className="text-xs text-muted-foreground">{c.sub}</div></CardContent></Card>)}
       </div>

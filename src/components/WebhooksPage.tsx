@@ -78,6 +78,7 @@ import {
   generateId,
 } from "@/lib/api-client";
 import { useSettings } from "@/lib/settings";
+import { SectionInfoButton } from "@/components/SectionInfoButton";
 
 const EVENT_CATEGORIES = getEventCategories();
 const ALL_EVENTS = getAllEvents();
@@ -410,6 +411,7 @@ export default function WebhooksPage() {
           <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">{t("Integrações", "Integrations")}</p>
           <h1 className="text-2xl sm:text-3xl font-bold text-foreground">{t("Gerenciamento de Webhooks", "Webhook Management")}</h1>
         </div>
+        <SectionInfoButton sectionId="webhooks" />
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="outline" onClick={handleRefresh} disabled={isRefreshing || isLoading}>
             {isRefreshing ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <RefreshCw className="h-4 w-4 mr-2" />}

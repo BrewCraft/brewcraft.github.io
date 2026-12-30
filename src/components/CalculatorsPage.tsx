@@ -8,6 +8,7 @@ import { calculators, validateCalculator, type CalculatorDefinition, type Values
 import { convertUnit, unitFamilies, type UnitFamily } from "@/lib/brewing";
 import { useSettings } from "@/lib/settings";
 import { readCalculatorFavorites, saveCalculatorFavorites } from "@/lib/backup";
+import { SectionInfoButton } from "@/components/SectionInfoButton";
 
 const format = (value: number, digits = 2, locale = "pt-BR") => Number(value).toLocaleString(locale, { minimumFractionDigits: digits, maximumFractionDigits: digits });
 function ResultPanel({ results, error, locale }: { results: Result[]; error?: string; locale: string }) {
@@ -85,7 +86,7 @@ export default function CalculatorsPage() {
   };
 
   return <div className="space-y-6">
-    <header><div className="flex items-center gap-3"><Calculator className="h-7 w-7 text-primary shrink-0" /><h1 className="text-3xl font-bold text-foreground">Calculadoras</h1></div><p className="text-muted-foreground mt-2">Geral e mostura · {calculators.length} calculadoras</p></header>
+    <header><div className="flex items-center gap-3"><Calculator className="h-7 w-7 text-primary shrink-0" /><h1 className="text-3xl font-bold text-foreground">Calculadoras</h1></div><SectionInfoButton sectionId="calculators" /><p className="text-muted-foreground mt-2">Geral e mostura · {calculators.length} calculadoras</p></header>
     <div className="grid grid-cols-1 lg:grid-cols-[280px_minmax(0,1fr)] gap-6 items-start">
       <aside aria-label="Escolher calculadora" className="min-w-0"><div className="relative mb-4"><Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" /><Input aria-label="Buscar calculadora" placeholder="Buscar calculadora" className="pl-9" value={search} onChange={e=>setSearch(e.target.value)} /></div>
         <nav className="max-h-72 lg:max-h-none overflow-y-auto">{(["Geral","Mostura"] as const).map(group=>{const items=filtered.filter(item=>item.group===group);return items.length>0 && <section key={group} className="mb-5"><h2 className="text-xs font-semibold text-muted-foreground uppercase mb-2 flex items-center gap-2">{group==="Mostura"&&<Thermometer className="h-4 w-4" />}{group}</h2><div className="space-y-1">{items.map(item=><div key={item.id} className="flex items-center gap-1"><Button variant={selected===item.id?"secondary":"ghost"} aria-current={selected===item.id?"page":undefined} onClick={()=>setSelected(item.id)} className="flex-1 h-auto min-h-10 justify-between text-left px-3 py-2 whitespace-normal gap-2 hover:bg-muted hover:text-foreground"><span className="min-w-0 leading-5">{item.title}</span>{selected===item.id&&<ChevronRight className="shrink-0" />}</Button><Button type="button" size="icon" variant="ghost" aria-label={favorites.includes(item.id) ? `Remover ${item.title} dos favoritos` : `Adicionar ${item.title} aos favoritos`} title={favorites.includes(item.id) ? "Favorita" : "Favoritar"} onClick={(event)=>{event.stopPropagation();toggleFavorite(item.id);}} className="shrink-0 h-9 w-9 rounded-full"><Star className={`h-4 w-4 ${favorites.includes(item.id) ? "fill-yellow-400 text-yellow-400" : "text-muted-foreground"}`} /></Button></div>)}</div></section>;})}{filtered.length===0&&<p className="text-sm text-muted-foreground py-4">Nenhuma calculadora encontrada.</p>}</nav>

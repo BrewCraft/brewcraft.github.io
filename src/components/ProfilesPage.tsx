@@ -7,6 +7,7 @@ import { Plus, Pencil, Trash2, X } from "lucide-react";
 import { Link, Navigate, useParams } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { markLocalMutation } from "@/lib/sync-signal";
+import { SectionInfoButton } from "@/components/SectionInfoButton";
 
 interface ProfileField {
   key: string;
@@ -183,6 +184,7 @@ export default function ProfilesPage() {
           <h1 className="text-3xl font-bold text-foreground">Perfis</h1>
           <p className="text-muted-foreground">{def.title} — {def.description}</p>
         </div>
+        <SectionInfoButton sectionId="profiles" />
         <Button
           onClick={openNew}
           className="bg-gradient-primary hover:bg-primary-glow text-primary-foreground shadow-brew"

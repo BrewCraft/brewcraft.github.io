@@ -3,6 +3,7 @@ import {
   Card, CardContent, CardDescription, CardHeader, CardTitle 
 } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { SectionInfoButton } from "@/components/SectionInfoButton";
 import { Progress } from "@/components/ui/progress";
 import { Badge } from "@/components/ui/badge";
 import { 
@@ -214,6 +215,7 @@ export default function DiagnosticsPage() {
           <Bug className="h-8 w-8 text-accent" />
           BrewCraft Diagnostics
         </h1>
+        <SectionInfoButton sectionId="diagnostics" />
         <p className="text-muted-foreground mt-1">
           Execute um diagnóstico completo do aplicativo, teste módulos individuais e gere relatórios técnicos.
         </p>

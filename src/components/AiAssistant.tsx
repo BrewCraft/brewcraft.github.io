@@ -28,6 +28,7 @@ import {
   FlaskConical,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { SectionInfoButton } from "@/components/SectionInfoButton";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Card, CardContent } from "@/components/ui/card";
@@ -1684,6 +1685,7 @@ export default function AiAssistant() {
               aria-label="Ativar/desativar escuta por voz (Ei BrewCraft)"
             />
           </div>
+          <SectionInfoButton sectionId="ai" />
         </div>
 
         {/* Linha 2: Seletor de provedor (Gemini / NVIDIA) alinhado à esquerda, logo acima do modelo */}

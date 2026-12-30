@@ -43,6 +43,7 @@ import {
   type CloudProvider,
 } from "@/lib/cloud-sync";
 import { restoreBackup } from "@/lib/backup";
+import { SectionInfoButton } from "@/components/SectionInfoButton";
 import { runWithoutCloudPush } from "@/lib/sync-signal";
 
 const PROVIDERS: CloudProvider[] = supportedCloudProviders;
@@ -260,6 +261,7 @@ export default function CloudSyncPage() {
           Sincronização automática em tempo real entre seus dispositivos (computador e celular) via Dropbox ou Google Drive.
         </p>
       </div>
+      <SectionInfoButton sectionId="cloud-sync" />
 
       <Card className="shadow-foam border-border/50">
         <CardHeader>

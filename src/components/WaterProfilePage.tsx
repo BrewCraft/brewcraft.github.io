@@ -1,6 +1,7 @@
 import { useMemo, useState, useCallback, useEffect } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { SectionInfoButton } from "@/components/SectionInfoButton";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -586,6 +587,7 @@ export default function WaterProfilePage() {
               Calculadora completa de ajuste mineral, perfis de cidade, metas por estilo BJCP, parser EPA e relatórios salvos
             </p>
           </div>
+          <SectionInfoButton sectionId="water-profile" />
           <div className="flex items-center gap-2">
             <Button variant="outline" size="sm" onClick={resetAll} className="flex items-center gap-2">
               <RotateCcw className="h-4 w-4" /> Restaurar

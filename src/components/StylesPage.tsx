@@ -3,6 +3,7 @@ import { ArrowRight, BookOpenText, Search } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Input } from "@/components/ui/input";
 import { allStyles } from "@/lib/store";
+import { SectionInfoButton } from "@/components/SectionInfoButton";
 
 const fmtRange = (value: [number, number], digits = 3) => {
   const format = (n: number) => Number(n).toFixed(digits).replace(/0+$/, "").replace(/\.$/, "");
@@ -25,6 +26,7 @@ export default function StylesPage() {
             <p className="text-muted-foreground">BJCP 2021 + estilos personalizados</p>
           </div>
         </div>
+        <SectionInfoButton sectionId="styles" />
       </header>
 
       <div className="rounded-xl border border-border bg-card p-3 shadow-foam">

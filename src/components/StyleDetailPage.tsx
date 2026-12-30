@@ -2,6 +2,7 @@ import { ArrowLeft, BookOpenText } from "lucide-react";
 import { Link, useParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { allStyles } from "@/lib/store";
+import { SectionInfoButton } from "@/components/SectionInfoButton";
 
 const fmtRange = (value: [number, number], digits = 3) => {
   const format = (n: number) => Number(n).toFixed(digits).replace(/0+$/, "").replace(/\.$/, "");
@@ -52,6 +53,7 @@ export default function StyleDetailPage() {
             <h1 className="text-3xl font-bold text-foreground">{style.name}</h1>
           </div>
         </div>
+        <SectionInfoButton sectionId="style-detail" />
         <Link to="/styles">
           <Button variant="outline" className="gap-2">
             <ArrowLeft className="h-4 w-4" />
