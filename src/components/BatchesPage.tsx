@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import { batchAbv, batchStatuses } from "@/lib/recipe-calc";
 import { useSettings } from "@/lib/settings";
 import { fmt, uid, useBatches, useRecipes } from "@/lib/store";
+import { SectionInfoButton } from "@/components/SectionInfoButton";
 
 export default function BatchesPage() {
   const [settings] = useSettings();
@@ -33,6 +34,7 @@ export default function BatchesPage() {
   return (
     <div className="space-y-6">
       <div><h1 className="text-3xl font-bold text-foreground">Lotes</h1><p className="text-muted-foreground">Acompanhe cada brassagem do planejamento ao copo.</p></div>
+      <SectionInfoButton sectionId="batches" />
       <Card className="shadow-card">
         <CardContent className="p-4 flex flex-wrap gap-2 items-center">
           <Select value={recipeId} onValueChange={setRecipeId}>

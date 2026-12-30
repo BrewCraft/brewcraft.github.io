@@ -18,6 +18,7 @@ import { recipeToBrewfatherJson } from "@/lib/brewfather";
 import { exportRecipePdf } from "@/lib/pdf-export";
 import { libraryRecipes, libraryCategories, type LibraryCategory, type LibraryRecipe } from "@/lib/recipe-library";
 import { allStyles, fmt, money, uid, useRecipes } from "@/lib/store";
+import { SectionInfoButton } from "@/components/SectionInfoButton";
 import CanecaLimpa from "@/components/CanecaLimpa";
 import RecipeComparison from "@/components/RecipeComparison";
 
@@ -457,6 +458,7 @@ export default function RecipesPage() {
             <Plus className="h-4 w-4 mr-2" />Nova Receita
           </Button>
         </div>
+        <SectionInfoButton sectionId="recipes" />
         <input ref={fileRef} type="file" accept=".xml" className="hidden" onChange={handleImport} />
         <input ref={jsonRef} type="file" accept=".json" className="hidden" onChange={handleImportJson} />
       </div>

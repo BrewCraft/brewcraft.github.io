@@ -31,6 +31,7 @@ import { buildSavedRecipe, resolveExternalRecipeUpdate, validateRecipeSave } fro
 import { libraryRecipes } from "@/lib/recipe-library";
 import { setNavigationGuard } from "@/lib/navigation-guard";
 import { setDirty, clearDirty, subscribe, onDirtyResolved } from "@/lib/dirty-state";
+import { SectionInfoButton } from "@/components/SectionInfoButton";
 import { allStyles, fmt, money, profileNumber as pn, read, readProfiles, uid, useBatches, useInventory, useRecipes } from "@/lib/store";
 
 const emptyRecipe = (): Recipe => {
@@ -380,6 +381,7 @@ function RecipeFormEditor({ id }: { id?: string }) {
             </Badge>
           )}
         </div>
+        <SectionInfoButton sectionId="recipe-form" />
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={() => setShowShopping(s => !s)}><ShoppingCart className="h-4 w-4 mr-2" />Lista de compras</Button>
           {isReadOnly ? (

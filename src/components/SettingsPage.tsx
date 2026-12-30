@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Download, Upload, Trash2, Database, CheckCircle2, SlidersHorizontal, Smartphone, CloudDownload, Globe, Wifi, Bell, Check, AlertTriangle, Settings, RefreshCw } from "lucide-react";
 import SettingsPreferences from "@/components/SettingsPreferences";
+import { SectionInfoButton } from "@/components/SectionInfoButton";
 import { clearData, makeBackup, restoreBackup, storageKeys } from "@/lib/backup";
 import { pwa, registerSW, setupInstallPrompt, isInstallable, isPWA, isOnline, getSWVersion, subscribeToPush, unsubscribeFromPush, getSubscription, requestNotificationPermission, registerBackgroundSync } from "@/lib/pwa";
 
@@ -192,6 +193,7 @@ export default function SettingsPage() {
         <h1 className="text-3xl font-bold text-foreground">Configurações</h1>
         <p className="text-muted-foreground">Gerencie seus dados: backup, restauração, limpeza e sincronização em nuvem.</p>
       </div>
+      <SectionInfoButton sectionId="settings" />
 
       <Card className="shadow-foam border-border/50">
         <CardHeader>

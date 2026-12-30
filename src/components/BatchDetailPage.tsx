@@ -44,6 +44,7 @@ import {
 import { exportBatchPdf } from "@/lib/pdf-export";
 import { readSettings, useSettings } from "@/lib/settings";
 import { fmt, uid, useBatches, useInventory } from "@/lib/store";
+import { SectionInfoButton } from "@/components/SectionInfoButton";
 import { setDirty, clearDirty, subscribe, onDirtyResolved } from "@/lib/dirty-state";
 import {
   checkAlerts,
@@ -471,6 +472,7 @@ export default function BatchDetailPage() {
             <Link to={`/recipes/${b.recipeId}`} className="text-sm text-primary underline">Ver receita original</Link>
           </div>
         </div>
+        <SectionInfoButton sectionId="batch-detail" />
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={() => { try { exportBatchPdf(b); } catch { toast.error("Erro ao gerar PDF do lote"); } }}>
             <FileDown className="h-4 w-4 mr-2" />Exportar PDF
