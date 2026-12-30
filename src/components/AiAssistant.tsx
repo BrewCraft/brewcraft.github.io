@@ -669,6 +669,25 @@ export default function AiAssistant() {
     return () => { cancelled = true; };
   }, [settings.geminiApiKey, settings.nvidiaApiKey]);
 
+  const autoLoadedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!aiModelRegistry) return;
+    const providerKey = aiProvider === "gemini" ? (settings.geminiApiKey || "") : (settings.nvidiaApiKey || "");
+    if (!providerKey) return;
+    if (aiModelRegistry.models.some((m) => m.provider === aiProvider)) return;
+    const marker = `${aiProvider}:${providerKey}`;
+    if (autoLoadedRef.current === marker) return;
+    autoLoadedRef.current = marker;
+    let cancelled = false;
+    loadAiModelRegistry({
+      geminiApiKey: settings.geminiApiKey || "",
+      nvidiaApiKey: settings.nvidiaApiKey || "",
+    })
+      .then((registry) => { if (!cancelled) setAiModelRegistry(registry); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [aiModelRegistry, aiProvider, settings.geminiApiKey, settings.nvidiaApiKey]);
+
   const modelOptions = useMemo(
     () => (aiModelRegistry ? getModelOptionsForProvider(aiModelRegistry, aiProvider) : []),
     [aiModelRegistry, aiProvider]

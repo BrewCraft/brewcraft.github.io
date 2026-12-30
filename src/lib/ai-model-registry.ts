@@ -61,7 +61,7 @@ export const AI_MODEL_REGISTRY_CACHE_KEY = "brewcraft-ai-model-registry";
 
 const DEFAULT_GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta";
 const VALIDATION_PROMPT = "teste de conectividade";
-const VALIDATION_MAX_OUTPUT_TOKENS = 128;
+const VALIDATION_MAX_OUTPUT_TOKENS = 4096;
 
 const NON_CHAT_PATTERN = /(imagen|image|tts|transcri|embed|omni|vl|vision|live|music|video)/i;
 const REASONING_PATTERN = /reasoning/i;
@@ -100,22 +100,8 @@ export function getChatReadyModels(registry: AIModelRegistry): AIModelInfo[] {
 }
 
 const SAFE_FALLBACK_MODEL_IDS: Record<AIModelProvider, string[]> = {
-  gemini: [
-    "gemini-flash-lite-latest",
-    "gemini-3-flash-preview",
-    "gemini-3.1-flash-lite",
-    "gemini-3.5-flash-lite",
-    "gemini-3.6-flash",
-    "gemini-3.7-flash",
-    "gemini-4-helium",
-  ],
-  nvidia: [
-    "nvidia/nemotron-3.5-lightning-30b-a3b",
-    "qwen/qwen4-35b-a3b",
-    "nvidia/nemotron-3.5-super-vl-120b-a12b",
-    "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
-    "thinkingmachines/inkling-2-mini",
-  ],
+  gemini: ["gemini-flash-latest", "gemini-2.5-flash", "gemini-pro-latest"],
+  nvidia: ["nvidia/nemotron-3.5-lightning-30b-a3b"],
 };
 
 export function getModelOptionsForProvider(registry: AIModelRegistry | null, provider: AIModelProvider): string[] {
@@ -123,6 +109,8 @@ export function getModelOptionsForProvider(registry: AIModelRegistry | null, pro
   const providerModels = registry.models.filter((m) => m.provider === provider);
   const ready = providerModels.filter((m) => isChatCapable(m) && m.status === "tested_ok");
   if (ready.length > 0) return ready.map((m) => m.id);
+  const discovered = providerModels.filter((m) => isChatCapable(m) && m.status === "discovered");
+  if (discovered.length > 0) return discovered.map((m) => m.id);
   return [...SAFE_FALLBACK_MODEL_IDS[provider]];
 }
 
