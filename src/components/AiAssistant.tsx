@@ -1256,10 +1256,22 @@ export default function AiAssistant() {
 
       const finalText = streamedText.trim();
       if (!finalText) {
-        const emptyMsg = "A IA respondeu sem conteúdo. Tente novamente com outra pergunta ou ajuste o contexto da sua mensagem.";
-        const updated = [...messages, userMessage, { role: "model" as const, content: emptyMsg }];
-        setMessages(updated);
-        persistChatHistory(updated, currentChatId);
+        console.error("[AiAssistant] Resposta vazia da IA", {
+          provider: aiProvider,
+          model: selectedModel,
+          streamedLength: streamedText.length,
+        });
+        setMessages((prev) => {
+          const last = prev[prev.length - 1];
+          const cleaned = (last?.role === "model" && !last.content.trim()) ? prev.slice(0, -1) : prev;
+          queueMicrotask(() => persistChatHistory(cleaned, currentChatId));
+          return cleaned;
+        });
+        toast({
+          title: "A IA não retornou resposta",
+          description: "Verifique o modelo selecionado ou tente novamente. Se o problema persistir, confira a chave da API e o provedor ativo.",
+          variant: "destructive",
+        });
       } else {
         const action = extractJsonObject(finalText);
         if (action && typeof action.action === "string") {
@@ -1304,6 +1316,8 @@ export default function AiAssistant() {
       const isOverloaded =
         /503|UNAVAILABLE|high demand|overloaded|servidor indisponível/i.test(rawMessage);
 
+      console.error("[AiAssistant] Falha no envio da IA", { name, rawMessage, error });
+
       if (isOverloaded) {
         toast({
           title: "Modelo temporariamente sobrecarregado (503)",
@@ -1313,26 +1327,33 @@ export default function AiAssistant() {
         // Remove a balão vazia presa após falha
         setMessages((prev) => {
           const last = prev[prev.length - 1];
+          const cleaned = (last?.role === "model" && !last.content.trim()) ? prev.slice(0, -1) : prev;
+          queueMicrotask(() => persistChatHistory(cleaned, currentChatId));
+          return cleaned;
+        });
+        return;
+      }
+
+      if (name === "AbortError" || rawMessage.includes("aborted")) {
+        setMessages((prev) => {
+          const last = prev[prev.length - 1];
           if (last?.role === "model" && !last.content.trim()) return prev.slice(0, -1);
           return prev;
         });
         return;
       }
 
-      if (name === "AbortError" || rawMessage.includes("aborted")) {
-        return;
-      }
-
       // Remove a balão vazia presa após falha
       setMessages((prev) => {
         const last = prev[prev.length - 1];
-        if (last?.role === "model" && !last.content.trim()) return prev.slice(0, -1);
-        return prev;
+        const cleaned = (last?.role === "model" && !last.content.trim()) ? prev.slice(0, -1) : prev;
+        queueMicrotask(() => persistChatHistory(cleaned, currentChatId));
+        return cleaned;
       });
 
       toast({
-        title: "Erro",
-        description: message,
+        title: "Erro ao enviar para a IA",
+        description: rawMessage || "Não foi possível obter resposta da IA. Verifique o modelo selecionado ou tente novamente.",
         variant: "destructive",
       });
     } finally {
@@ -1956,9 +1977,12 @@ export default function AiAssistant() {
           </div>
            <ScrollArea className="flex-1 min-h-0 p-4" ref={scrollRef}>
              {messages.length === 0 ? (
-               <div className="flex flex-col items-center justify-center h-full text-center space-y-4 pt-12">
-                 <img src={geminiLogo} alt="Assistente IA" className="w-20 h-20 object-contain opacity-20" />
-                 <div>
+               <div className="flex flex-col items-center justify-center h-full text-center gap-4 px-4">
+                 <div className="flex flex-col items-center justify-center">
+                   <span className="text-[2.5rem] leading-none font-extrabold tracking-tight text-foreground">BrewCraft</span>
+                   <span className="mt-1 text-xs uppercase tracking-[0.35em] text-muted-foreground">brewing toolkit</span>
+                 </div>
+                 <div className="space-y-2">
                    <p className="text-xl font-medium text-muted-foreground">Como posso ajudar na sua brassagem hoje?</p>
                    <p className="text-sm text-muted-foreground max-w-xs mx-auto">
                      Você pode pedir receitas, tirar dúvidas técnicas ou analisar problemas na sua cerveja.
@@ -1967,6 +1991,12 @@ export default function AiAssistant() {
                </div>
              ) : (
                <div className="space-y-4">
+                 <div className="flex justify-center py-2 opacity-70 select-none pointer-events-none" aria-hidden="true">
+                   <div className="flex flex-col items-center">
+                     <span className="text-xl font-extrabold tracking-tight text-muted-foreground">BrewCraft</span>
+                     <span className="text-[10px] uppercase tracking-[0.3em] text-muted-foreground/80">brewing toolkit</span>
+                   </div>
+                 </div>
                  {messages.map((m, i) => {
                    const action = m.role === "model" ? parseAiAction(m.content) : null;
                    const recipePreview = !action && m.role === "model" ? parseRecipeMarkdown(m.content) : null;
