@@ -26,6 +26,9 @@ import {
   EyeOff,
   RefreshCw,
   FlaskConical,
+  Copy,
+  Check,
+  Reply,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SectionInfoButton } from "@/components/SectionInfoButton";
@@ -564,6 +567,8 @@ export default function AiAssistant() {
   const [testingKey, setTestingKey] = useState(false);
   const [showProviderSelector, setShowProviderSelector] = useState(false);
   const [isLoadingSecondOpinion, setIsLoadingSecondOpinion] = useState(false);
+  const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
+  const [replyTo, setReplyTo] = useState<{ index: number; role: Message["role"]; preview: string } | null>(null);
 
   const handleSecondOpinion = async () => {
     if (!secondOpinionModel) return;
@@ -1048,6 +1053,16 @@ export default function AiAssistant() {
     setShowKeyTutorial(true);
   }, []);
 
+  const copyMessage = async (text: string, index: number) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedIndex(index);
+      window.setTimeout(() => setCopiedIndex(null), 1800);
+    } catch {
+      toast({ title: "Erro ao copiar", description: "Não foi possível copiar a mensagem para a área de transferência.", variant: "destructive" });
+    }
+  };
+
   const handleSend = async (event?: React.FormEvent<HTMLFormElement>, overrideText?: string) => {
     event?.preventDefault();
 
@@ -1072,7 +1087,12 @@ export default function AiAssistant() {
       return;
     }
 
-    const currentText = (overrideText ?? input).trim();
+    let currentText = (overrideText ?? input).trim();
+    if (replyTo) {
+      const label = replyTo.role === "user" ? "você" : "Assistente IA";
+      const quoted = replyTo.preview.split("\n").map((line) => `> ${line}`).join("\n");
+      currentText = `[Respondendo a ${label}]\n${quoted}\n\n${currentText}`;
+    }
     if (!currentText && !selectedImage) return;
 
     // NVIDIA não suporta imagens - bloquear envio
@@ -1127,6 +1147,7 @@ export default function AiAssistant() {
     persistChatHistory(nextMessages, currentChatId);
     setInput("");
     setSelectedImage(null);
+    setReplyTo(null);
     setPendingProposal(null);
     setProposalError(null);
     setIsLoading(true);
@@ -1277,10 +1298,28 @@ export default function AiAssistant() {
         }
       }
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : "Não foi possível obter resposta da IA";
+      const rawMessage = error instanceof Error ? error.message : "Não foi possível obter resposta da IA";
       const name = error instanceof Error ? error.name : "Error";
 
-      if (name === "AbortError" || message.includes("aborted")) {
+      const isOverloaded =
+        /503|UNAVAILABLE|high demand|overloaded|servidor indisponível/i.test(rawMessage);
+
+      if (isOverloaded) {
+        toast({
+          title: "Modelo temporariamente sobrecarregado (503)",
+          description: "Tente outro modelo ou aguarde alguns segundos.",
+          variant: "destructive",
+        });
+        // Remove a balão vazia presa após falha
+        setMessages((prev) => {
+          const last = prev[prev.length - 1];
+          if (last?.role === "model" && !last.content.trim()) return prev.slice(0, -1);
+          return prev;
+        });
+        return;
+      }
+
+      if (name === "AbortError" || rawMessage.includes("aborted")) {
         return;
       }
 
@@ -1965,6 +2004,31 @@ export default function AiAssistant() {
                             )}
                           </div>
 
+                          <div className="flex items-center justify-between gap-2">
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => copyMessage(m.content, i)}
+                              aria-label="Copiar mensagem"
+                              title="Copiar mensagem"
+                            >
+                              {copiedIndex === i ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => {
+                                const preview = m.content.trim().replace(/\s+/g, " ").slice(0, 180);
+                                setReplyTo({ index: i, role: m.role, preview });
+                                textareaRef.current?.focus();
+                              }}
+                              aria-label="Responder a esta mensagem"
+                              title="Responder"
+                            >
+                              <Reply className="w-4 h-4" />
+                            </Button>
+                          </div>
+
                           {m.role === "model" && m.content.includes("A IA respondeu sem conteúdo") && (
                             <div className="rounded-xl border border-amber-300 bg-amber-50 dark:border-amber-700 dark:bg-amber-950/20 p-3 text-sm text-amber-900 dark:text-amber-100">
                               <p className="font-medium">Resposta vazia da IA</p>
@@ -2238,6 +2302,25 @@ export default function AiAssistant() {
                 >
                   <Trash2 className="w-3 h-3" />
                 </button>
+              </div>
+            )}
+            {replyTo && (
+              <div className="flex items-center justify-between gap-2 rounded-md border border-primary/30 bg-primary/10 px-3 py-2 text-sm mb-2">
+                <div className="flex items-center gap-2 flex-1 min-w-0">
+                  <span className="text-xs font-semibold text-primary uppercase tracking-wider">
+                    Respondendo a {replyTo.role === "user" ? "você" : "Assistente IA"}
+                  </span>
+                  <p className="text-xs text-muted-foreground truncate">{replyTo.preview}</p>
+                </div>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => setReplyTo(null)}
+                  aria-label="Cancelar resposta"
+                  title="Cancelar resposta"
+                >
+                  <XCircle className="w-4 h-4" />
+                </Button>
               </div>
             )}
             <div className="flex gap-2">
