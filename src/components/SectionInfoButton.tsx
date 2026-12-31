@@ -24,13 +24,14 @@ export function SectionInfoButton({ sectionId }: SectionInfoButtonProps) {
   return (
     <>
       <Button
-        variant="ghost"
+        variant="outline"
         size="icon"
+        className="h-11 w-11 rounded-lg"
         onClick={() => setOpen(true)}
         aria-label={`Informações sobre ${entry.title}`}
         title={entry.title}
       >
-        <Info className="h-4 w-4 shrink-0" />
+        <Info className="h-5 w-5 shrink-0" />
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="sm:max-w-md space-y-4">

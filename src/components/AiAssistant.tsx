@@ -1977,12 +1977,9 @@ export default function AiAssistant() {
           </div>
            <ScrollArea className="flex-1 min-h-0 p-4" ref={scrollRef}>
              {messages.length === 0 ? (
-               <div className="flex flex-col items-center justify-center h-full text-center gap-4 px-4">
-                 <div className="flex flex-col items-center justify-center">
-                   <span className="text-[2.5rem] leading-none font-extrabold tracking-tight text-foreground">BrewCraft</span>
-                   <span className="mt-1 text-xs uppercase tracking-[0.35em] text-muted-foreground">brewing toolkit</span>
-                 </div>
-                 <div className="space-y-2">
+               <div className="flex flex-col items-center justify-center h-full text-center space-y-4 pt-12">
+                 <img src={geminiLogo} alt="Assistente IA" className="w-20 h-20 object-contain opacity-20" />
+                 <div>
                    <p className="text-xl font-medium text-muted-foreground">Como posso ajudar na sua brassagem hoje?</p>
                    <p className="text-sm text-muted-foreground max-w-xs mx-auto">
                      Você pode pedir receitas, tirar dúvidas técnicas ou analisar problemas na sua cerveja.
