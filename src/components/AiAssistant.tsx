@@ -571,6 +571,48 @@ export default function AiAssistant() {
   const [replyTo, setReplyTo] = useState<{ index: number; role: Message["role"]; preview: string } | null>(null);
 
   const handleSecondOpinion = async () => {
+    // Quando o provedor ativo é NVIDIA, a segunda opinião consulta o Gemini.
+    if (aiProvider === "nvidia") {
+      if (!settings.geminiApiKey) {
+        toast({ title: "2ª opinião indisponível", description: "Configure a chave da API Gemini para usar a segunda opinião.", variant: "destructive" });
+        return;
+      }
+      if (isLoadingSecondOpinion) return;
+      const lastUserIdx = messages.map((m, i) => (m.role === "user" ? i : -1)).filter((i) => i >= 0).pop();
+      if (lastUserIdx === undefined || lastUserIdx < 0) return;
+      const lastUser = messages[lastUserIdx];
+      if (!lastUser || lastUser.role !== "user") return;
+      const turnPlan = prepareCopilotTurn(
+        lastUser.content,
+        messages.slice(0, lastUserIdx + 1),
+        { getRecipes: () => recipes, getInventory: () => inventory, getSettings: () => readSettings() },
+        { hasImage: false, currentUserMessage: lastUser },
+      );
+      if (!turnPlan.messagesForModel || turnPlan.messagesForModel.length === 0) return;
+      setIsLoadingSecondOpinion(true);
+      try {
+        const { GeminiService } = await import("@/lib/gemini");
+        const gemini = new GeminiService(settings.geminiApiKey, DEFAULT_GEMINI_3_MODEL, brewMode);
+        const response = await gemini.chat(turnPlan.messagesForModel, turnPlan.context);
+        const text = response.text.trim();
+        if (!text) {
+          toast({ title: "Resposta vazia da 2ª opinião", variant: "destructive" });
+          return;
+        }
+        const chatId = activeChatId ?? uid();
+        const updated = [...messages, { role: "model" as const, content: `**Segunda Opinião (Gemini)**\n${text}` }];
+        setMessages(updated);
+        persistChatHistory(updated, chatId);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : "Erro na segunda opinião.";
+        toast({ title: "Erro na 2ª opinião (Gemini)", description: message, variant: "destructive" });
+      } finally {
+        setIsLoadingSecondOpinion(false);
+      }
+      return;
+    }
+
+    // Quando o provedor ativo é Gemini, a segunda opinião consulta a NVIDIA (comportamento original).
     if (!secondOpinionModel) return;
     if (!settings.nvidiaApiKey) {
       toast({ title: "2ª opinião indisponível", description: "Configure a chave da API NVIDIA para usar a segunda opinião.", variant: "destructive" });
@@ -712,7 +754,9 @@ export default function AiAssistant() {
   const secondOpinionModel = aiModelRegistry
     ? pickModelForTask("second-opinion", aiModelRegistry)
     : null;
-  const showSecondOpinion = Boolean(secondOpinionModel && settings.nvidiaApiKey);
+  const showSecondOpinion = aiProvider === "nvidia"
+    ? Boolean(settings.geminiApiKey)
+    : Boolean(secondOpinionModel && settings.nvidiaApiKey);
 
   const refreshModelCatalog = useCallback(async () => {
     setRefreshingModels(true);
@@ -1975,9 +2019,9 @@ export default function AiAssistant() {
               </Badge>
             )}
           </div>
-           <ScrollArea className="flex-1 min-h-0 p-4" ref={scrollRef}>
+           <ScrollArea className="flex flex-col flex-1 min-h-0 p-4" ref={scrollRef}>
              {messages.length === 0 ? (
-               <div className="flex flex-col items-center justify-center h-full text-center space-y-4 pt-12">
+               <div className="flex flex-col items-center justify-center h-full min-h-full flex-1 text-center gap-4">
                  <img src={geminiLogo} alt="Assistente IA" className="w-20 h-20 object-contain opacity-20" />
                  <div>
                    <p className="text-xl font-medium text-muted-foreground">Como posso ajudar na sua brassagem hoje?</p>
@@ -2091,10 +2135,10 @@ export default function AiAssistant() {
                       {isLoadingSecondOpinion ? (
                         <>
                           <Loader2 className="w-4 h-4 animate-spin" />
-                          Pedindo 2ª opinião (NVIDIA)...
+                          {aiProvider === "nvidia" ? "Pedindo 2ª opinião (Gemini)..." : "Pedindo 2ª opinião (NVIDIA)..."}
                         </>
                       ) : (
-                        "Pedir 2ª opinião (NVIDIA)"
+                        aiProvider === "nvidia" ? "Pedir 2ª opinião (Gemini)" : "Pedir 2ª opinião (NVIDIA)"
                       )}
                     </Button>
                   </div>
